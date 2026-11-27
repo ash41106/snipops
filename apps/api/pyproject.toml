@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=75", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snipops-api"
+version = "1.0.0"
+description = "SnipOps REST API: auth, multi-tenant data plane, scans, findings, remediation PRs and the verified savings ledger."
+requires-python = ">=3.12"
+dependencies = [
+  "snipops-worker",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "aiosqlite>=0.20",
+  "alembic>=1.14",
+  "psycopg[binary]>=3.2",
+  "pyjwt[crypto]>=2.9",
+  "argon2-cffi>=23.1",
+  "httpx>=0.27",
+  "python-multipart>=0.0.12",
+  "email-validator>=2.2",
+  "orjson>=3.10",
+  "sse-starlette>=2.1",
+  "cryptography>=43",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=6.0",
+  "respx>=0.21",
+  "fakeredis>=2.26",
+  "freezegun>=1.5",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+"app" = ["db/migrations/*.ini", "db/migrations/*.py", "db/migrations/versions/*.py"]

@@ -1,0 +1,53 @@
+# Toolchains & environments
+.tools/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local databases & runtime state
+*.db
+*.db-journal
+*.sqlite3
+.cache/
+.snipops/
+snipops-sandbox/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+apps/web/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+
+# Go
+packages/hcl-patcher/bin/
+
+# Terraform (real state never lives in git; demo state is under demo-data/tfstate-bucket)
+.terraform/
+.terraform.lock.hcl
+crash.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# Claude Code local settings
+.claude/settings.local.json

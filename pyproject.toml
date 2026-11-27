@@ -1,0 +1,34 @@
+# Workspace-level tooling configuration (the installable packages live in apps/api and apps/worker).
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["apps/worker/tests", "apps/api/tests"]
+markers = [
+  "postgres: requires a PostgreSQL server (SNIPOPS_TEST_POSTGRES_URL)",
+  "docker: requires a running Docker daemon",
+  "llm: requires ANTHROPIC_API_KEY",
+  "slow: long-running statistical tests",
+]
+filterwarnings = [
+  "ignore::DeprecationWarning:botocore.*",
+  "ignore::DeprecationWarning:statsmodels.*",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["apps/web", "packages", ".tools", "demo-data/sample-infra-repo"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF"]
+ignore = ["S101", "S603", "S607", "B008", "RUF012", "S105", "S106"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S", "B"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+ignore_missing_imports = true
+warn_unused_ignores = true
