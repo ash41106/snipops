@@ -40,6 +40,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     SNIPOPS_DEMO_DATA_DIR=/app/demo-data \
+    SNIPOPS_DEMO_CACHE_DIR=/tmp/demo-git \
     SNIPOPS_INFRA_DIR=/app/infra \
     SNIPOPS_HCL_PATCHER_BIN=/usr/local/bin/hcl-patcher \
     SNIPOPS_SANDBOX_ROOT=/tmp/finops-sandbox \

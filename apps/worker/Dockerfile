@@ -69,6 +69,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     HOME=/app/var \
     SNIPOPS_DEMO_DATA_DIR=/app/demo-data \
+    SNIPOPS_DEMO_CACHE_DIR=/tmp/demo-git \
     SNIPOPS_HCL_PATCHER_BIN=/usr/local/bin/hcl-patcher \
     SNIPOPS_TERRAFORM_BIN=/usr/local/bin/terraform \
     SNIPOPS_TFLINT_BIN=/usr/local/bin/tflint \
