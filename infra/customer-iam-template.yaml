@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  SnipOps read-only cross-account role. Grants Describe/List/Get/Lookup access used for cloud
+  waste analysis; an explicit Deny blocks destructive and write actions. SnipOps never changes
+  infrastructure directly - every change arrives as a GitHub pull request you review and merge.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "SnipOps connection (values from the onboarding wizard)" }
+        Parameters: [SnipOpsAccountId, ExternalId]
+      - Label: { default: "Optional" }
+        Parameters: [RoleName, TfStateBucket]
+
+Parameters:
+  SnipOpsAccountId:
+    Type: String
+    Description: AWS account id of the SnipOps platform that assumes this role.
+    AllowedPattern: "^[0-9]{12}$"
+    ConstraintDescription: Must be a 12-digit AWS account id.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    Description: Organization-specific ExternalId issued by SnipOps (confused-deputy protection).
+    MinLength: 16
+    MaxLength: 1224
+  RoleName:
+    Type: String
+    Default: SnipOpsReadOnly
+    AllowedPattern: "^[\\w+=,.@-]{1,64}$"
+  TfStateBucket:
+    Type: String
+    Default: ""
+    Description: Optional S3 bucket holding Terraform state (read-only access to *.tfstate objects only).
+
+Conditions:
+  HasTfStateBucket: !Not [!Equals [!Ref TfStateBucket, ""]]
+
+Resources:
+  SnipOpsReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      Description: Read-only cross-account role for SnipOps cost analysis (no write access).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SnipOpsAssumeRoleWithExternalId
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${SnipOpsAccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: SnipOpsReadOnly
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InventoryReadOnly
+                Effect: Allow
+                Action:
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeInstances
+                  - ec2:DescribeNatGateways
+                  - ec2:DescribeAddresses
+                  - ec2:DescribeSnapshots
+                  - ec2:DescribeImages
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeRouteTables
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeVpcs
+                  - autoscaling:DescribeAutoScalingGroups
+                  - elasticloadbalancing:DescribeLoadBalancers
+                  - elasticloadbalancing:DescribeTargetGroups
+                  - elasticloadbalancing:DescribeTargetHealth
+                  - route53:ListHostedZones
+                  - route53:ListResourceRecordSets
+                  - rds:DescribeDBInstances
+                  - rds:DescribeDBClusters
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:DescribeAlarms
+                  - cloudtrail:LookupEvents
+                  - ce:GetCostAndUsage
+                  - ce:GetCostAndUsageWithResources
+                  - pricing:GetProducts
+                Resource: "*"
+              - Sid: DenyAllMutations
+                Effect: Deny
+                Action:
+                  - ec2:Terminate*
+                  - ec2:Delete*
+                  - ec2:Modify*
+                  - ec2:Stop*
+                  - ec2:Release*
+                  - rds:Delete*
+                  - rds:Modify*
+                  - rds:Stop*
+                  - s3:Put*
+                  - s3:Delete*
+                  - iam:*
+                Resource: "*"
+      Tags:
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: Purpose
+          Value: snipops-readonly
+
+  SnipOpsTfStatePolicy:
+    Type: AWS::IAM::RolePolicy
+    Condition: HasTfStateBucket
+    Properties:
+      RoleName: !Ref SnipOpsReadOnlyRole
+      PolicyName: SnipOpsTerraformStateReadOnly
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TerraformStateList
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${TfStateBucket}"
+          - Sid: TerraformStateRead
+            Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${TfStateBucket}/*.tfstate"
+
+Outputs:
+  RoleArn:
+    Description: Paste this ARN into the SnipOps onboarding wizard.
+    Value: !GetAtt SnipOpsReadOnlyRole.Arn

@@ -1,0 +1,44 @@
+# Build context is the repository root for every image; keep it lean and secret-free.
+.git
+.github
+.claude
+.tools
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+.snipops
+*.db
+*.db-journal
+*.sqlite3
+
+# Secrets never enter an image
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / Next.js build output (rebuilt inside the image)
+**/node_modules
+apps/web/.next
+apps/web/.next-*
+apps/web/out
+apps/web/test-results
+apps/web/playwright-report
+**/*.tsbuildinfo
+
+# Go build output (rebuilt inside the image)
+packages/hcl-patcher/bin
+
+# Terraform working dirs
+**/.terraform
+**/.terraform.lock.hcl
+
+docs/media
