@@ -15,7 +15,7 @@
 | Live AWS provider, IAM templates | ⚠️ stub-tested only | never run against a real AWS account |
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
 | Docker images | ✅ build in GitHub Actions | `docker compose up` itself still unverified |
-| CI workflow | ⚠️ lint fixed, result pending | first runs stopped on Ruff errors |
+| CI workflow | ✅ green on GitHub (run #7, commit f2a8903) | Ruff, pytest, Go, web build, Terraform and cfn-lint on Linux |
 | Postgres row-level security | ⚠️ untested | no Postgres test exists yet, and Postgres is not available locally |
 
 Legend: ✅ done & verified · ⚠️ needs attention
@@ -47,7 +47,7 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 ## 4. Next steps (ordered)
 
-1. Check the CI run for commit 6f03c26; fix whatever it finds (first Linux run). Then add a Postgres RLS test.
+1. Add a Postgres row-level security test (CI already starts a Postgres service).
 2. `docker compose up` on a machine with Docker.
 3. Trial against a sandbox AWS account and a real GitHub App.
 4. Public hosted demo.
