@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from remediation_fixtures import MAIN_TF
 from worker.domain import ValidationStep
 from worker.remediation import tf_validator as tv

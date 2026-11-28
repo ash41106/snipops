@@ -4,10 +4,9 @@ import uuid
 from typing import Any
 
 import httpx
-from sqlalchemy import delete
-
 from app.db.models import CloudAccount, CloudResource, RemediationPR, WasteFinding
 from app.db.session import tenant_session
+from sqlalchemy import delete
 
 from .conftest import register
 

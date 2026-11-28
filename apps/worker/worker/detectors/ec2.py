@@ -59,7 +59,7 @@ async def _alb_hits_30d(ctx: DetectionContext, res: DiscoveredResource) -> int |
     """Sum of target-group requests in 30 d; ``None`` when the dependency lookup failed."""
     try:
         deps = await ctx.cloud.get_network_dependencies(res.resource_id, res.region)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.warning("network dependency lookup failed for %s: %s", res.resource_id, exc)
         return None
     return int(sum(int(tg.get("request_count_30d", 0) or 0) for tg in deps.get("target_groups", [])))

@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import subprocess
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
-
 from remediation_fixtures import make_finding, make_resource
 from worker.domain import ActionKind, ResourceType
 from worker.remediation.rollback_gen import generate_rollback_script, rollback_filename

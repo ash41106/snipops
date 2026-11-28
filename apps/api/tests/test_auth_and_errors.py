@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import httpx
-
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 

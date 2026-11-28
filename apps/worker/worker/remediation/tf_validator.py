@@ -56,7 +56,7 @@ def sanitized_env() -> dict[str, str]:
 
 
 class _Run:
-    __slots__ = ("code", "output", "ms")
+    __slots__ = ("code", "ms", "output")
 
     def __init__(self, code: int, output: str, ms: int) -> None:
         self.code, self.output, self.ms = code, output, ms
@@ -65,7 +65,7 @@ class _Run:
 def _run(argv: list[str], cwd: Path | None, env: dict[str, str], timeout: int) -> _Run:
     start = time.monotonic()
     try:
-        proc = subprocess.run(  # noqa: S603 - arg list, never a shell
+        proc = subprocess.run(
             argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=timeout, check=False,
         )

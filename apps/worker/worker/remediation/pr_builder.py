@@ -128,7 +128,7 @@ def _telemetry_section(finding: EvaluatedFinding) -> str:
     else:
         notes.append(f"- Workload classification: **{c.workload_class.value}**")
     notes.append(f"- Observation window: {c.observation_window_days:.0f} days")
-    return "\n".join(rows + ["", *notes])
+    return "\n".join([*rows, "", *notes])
 
 
 def _safety_section(finding: EvaluatedFinding) -> str:
@@ -237,7 +237,7 @@ async def generate_summary(finding: EvaluatedFinding, resource: DiscoveredResour
     except (ImportError, ValidationError, TypeError, ValueError, RuntimeError, OSError) as exc:
         logger.info("LLM summary unavailable, using deterministic text: %s", type(exc).__name__)
         return None
-    except Exception as exc:  # noqa: BLE001 - provider SDK errors vary; the summary is optional
+    except Exception as exc:
         logger.info("LLM summary failed, using deterministic text: %s", type(exc).__name__)
         return None
     if _NUM.search(out.summary) and not numbers_subset(out.summary, facts):

@@ -99,7 +99,7 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
         ).first()
         if row is None:
             raise JobFailure("finding not found")
-        finding, resource, aws_account_id, account = row
+        finding, resource, aws_account_id, _account = row
         git = (
             await s.execute(
                 select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at)

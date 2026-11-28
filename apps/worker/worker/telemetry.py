@@ -97,7 +97,7 @@ async def fetch_resource_metrics(
                     end,
                     period_seconds,
                 )
-            except Exception as exc:  # noqa: BLE001 - optional/missing metrics are normal
+            except Exception as exc:
                 log.info("metric %s/%s for %s unavailable: %s", spec.namespace, spec.metric, resource.resource_id, exc)
                 return None
         if not points:

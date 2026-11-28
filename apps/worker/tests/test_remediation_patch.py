@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from remediation_fixtures import MAIN_TF
 from worker.domain import PatchOp
 from worker.remediation import patch_runner

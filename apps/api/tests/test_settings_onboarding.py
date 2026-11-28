@@ -6,7 +6,6 @@ import hcl2
 import httpx
 import pytest
 import yaml
-
 from app.services import onboarding
 from app.services.onboarding import AssumeRoleCheck
 
@@ -62,7 +61,7 @@ async def test_aws_template(client: httpx.AsyncClient) -> None:
     assert len(ext) >= 32
     assert (await client.get("/onboarding/aws-template", headers=s["headers"])).json()["external_id"] == ext
 
-    doc = yaml.load(tpl["cloudformation_yaml"], Loader=_CfnLoader)  # noqa: S506 - SafeLoader subclass
+    doc = yaml.load(tpl["cloudformation_yaml"], Loader=_CfnLoader)
     assert doc["Parameters"]["ExternalId"]["Default"] == ext
     role = doc["Resources"]["SnipOpsReadOnlyRole"]["Properties"]
     trust = role["AssumeRolePolicyDocument"]["Statement"][0]

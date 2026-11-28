@@ -5,7 +5,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from remediation_fixtures import NOW, LocalBareVCS, git, make_bare_repo, make_finding, make_resource
 from worker.domain import PatchPreview, ValidationReport, ValidationStep
 from worker.remediation import service

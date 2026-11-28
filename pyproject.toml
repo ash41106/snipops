@@ -22,10 +22,23 @@ extend-exclude = ["apps/web", "packages", ".tools", "demo-data/sample-infra-repo
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "RUF"]
-ignore = ["S101", "S603", "S607", "B008", "RUF012", "S105", "S106"]
+# E501: long literals (runbooks, messages, pricing tables) are fine; RUF001/002: typographic symbols are
+# intentional in user-facing text; UP047: PEP 695 generics are a style choice; ASYNC109: explicit timeouts.
+ignore = [
+    "S101", "S603", "S607", "B008", "RUF012", "S105", "S106",
+    "E501", "RUF001", "RUF002", "UP047", "ASYNC109",
+]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S", "B"]
+# Tests may block the event loop and shell out; that is what they set up.
+"**/tests/**" = ["S", "B", "ASYNC221", "ASYNC240"]
+# Migration SQL is built from constant table names.
+"**/db/migrations/**" = ["S608"]
+# Short local filesystem setup before the real async work.
+"apps/worker/worker/providers/demo_vcs.py" = ["ASYNC240"]
+"apps/worker/worker/remediation/service.py" = ["ASYNC240"]
+# /tmp here is a tmpfs mount inside the locked-down validator container.
+"apps/worker/worker/remediation/tf_validator.py" = ["S108"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -27,7 +27,7 @@ def _call(args: list[str], payload: dict[str, Any] | None, cwd: str | None = Non
     if binary is None:
         raise PatchRunnerError("hcl-patcher binary not found", code="binary_missing")
     try:
-        proc = subprocess.run(  # noqa: S603 - arg list, never a shell
+        proc = subprocess.run(
             [binary, *args],
             input=json.dumps(payload) if payload is not None else None,
             capture_output=True,

@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-
 from remediation_fixtures import make_resource
 from worker.ledger import due_verifications, verify_savings
 from worker.providers.base import ICloudProvider

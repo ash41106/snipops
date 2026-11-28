@@ -261,7 +261,7 @@ class PatchPlanner:
         return f"{directory}/terraform.tfvars"
 
     def _set_local(self, block: TfBlock, names: list[str], ctx: _Ctx) -> _Out:
-        for b in self.ast._by_dir.get(block.directory, []):  # noqa: SLF001
+        for b in self.ast._by_dir.get(block.directory, []):
             if b.kind == "locals" and names[0] in b.block.attributes:
                 attr = b.block.attributes[names[0]]
                 expr = self.ast.object_item(attr, names[1:]) if names[1:] else attr.expr

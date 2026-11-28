@@ -370,7 +370,7 @@ async def _guard(
 ) -> list[dict[str, Any]]:
     try:
         return list(await coro)
-    except Exception as exc:  # noqa: BLE001 - a failing API call must not abort the whole scan
+    except Exception as exc:
         msg = f"discovery: {what} failed in {region}: {type(exc).__name__}: {exc}"
         log.warning(msg)
         warnings.append(msg)
@@ -393,7 +393,7 @@ async def _discover_region(
     def add(label: str, fn: Callable[[], DiscoveredResource | None]) -> None:
         try:
             res = fn()
-        except Exception as exc:  # noqa: BLE001 - one malformed record must not drop the region
+        except Exception as exc:
             msg = f"discovery: could not normalize {label} in {region}: {type(exc).__name__}: {exc}"
             log.warning(msg)
             warnings.append(msg)

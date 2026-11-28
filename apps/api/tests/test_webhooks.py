@@ -6,10 +6,9 @@ import json
 import uuid
 
 import httpx
-from sqlalchemy import select
-
 from app.db.models import RemediationPR, WasteFinding
 from app.db.session import tenant_session
+from sqlalchemy import select
 
 from .conftest import register
 from .test_rbac_tenancy import seed_finding

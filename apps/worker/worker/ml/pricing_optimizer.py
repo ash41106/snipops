@@ -45,7 +45,7 @@ def size_steps(current: InstanceSpec, target: InstanceSpec) -> int:
     """Number of size steps ``target`` sits below ``current`` (vCPU halvings, rounded)."""
     if target.vcpu >= current.vcpu:
         return 0
-    return int(round(math.log2(current.vcpu / target.vcpu)))
+    return round(math.log2(current.vcpu / target.vcpu))
 
 
 def _sort_key(spec: InstanceSpec, current: InstanceSpec, kind: str) -> tuple[float, int, int, str]:

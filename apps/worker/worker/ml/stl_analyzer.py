@@ -103,7 +103,7 @@ def _decompose(y: np.ndarray, step_h: float) -> tuple[float | None, float | None
     per_day = 24.0 / step_h
     if per_day < 2 or abs(per_day - round(per_day)) > 1e-9:
         return None, None
-    p_day = int(round(per_day))
+    p_day = round(per_day)
     n = y.size
     if n < 2 * p_day:
         return None, None

@@ -79,7 +79,7 @@ def _git_sync(args: list[str], cwd: Path, *, identity: bool = False) -> str:
             GIT_COMMITTER_NAME=BOT_NAME, GIT_COMMITTER_EMAIL=BOT_EMAIL,
         )
     try:
-        proc = subprocess.run(  # noqa: S603 - arg list, never a shell
+        proc = subprocess.run(
             ["git", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
             cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
             timeout=GIT_TIMEOUT_S, check=False,

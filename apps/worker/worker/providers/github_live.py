@@ -202,7 +202,7 @@ class GitHubAppVCSProvider(IVCSProvider):
         }
 
         def run() -> subprocess.CompletedProcess[str]:
-            return subprocess.run(  # noqa: S603 - arg list, never a shell
+            return subprocess.run(
                 ["git", *args], cwd=cwd, env=env, capture_output=True, text=True,
                 encoding="utf-8", timeout=GIT_TIMEOUT_S, check=False,
             )

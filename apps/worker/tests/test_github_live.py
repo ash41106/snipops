@@ -11,7 +11,6 @@ import pytest
 import respx
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-
 from remediation_fixtures import git, make_bare_repo
 from worker.providers.base import ProviderError
 from worker.providers.github_live import GitHubAppVCSProvider, verify_webhook_signature

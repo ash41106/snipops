@@ -1220,7 +1220,7 @@ def _max_stat(finding: CandidateFinding, metric: str) -> int | None:
     stats = analysis.stats.get(metric)
     if stats is None:
         return None
-    return int(round(stats.max))
+    return round(stats.max)
 
 
 def _static_nodes(

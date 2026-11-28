@@ -11,7 +11,7 @@ import importlib.util
 import json
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -59,7 +59,7 @@ class DemoSandboxProvider(ICloudProvider):
                  applied_changes: dict[str, dict[str, Any]] | None = None) -> None:
         self.demo_data_dir = Path(demo_data_dir) if demo_data_dir else find_demo_data_dir()
         self._gen = load_demo_module(self.demo_data_dir, "seed_generator.py", "snipops_demo_seed_generator")
-        self.now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        self.now = (now or datetime.now(UTC)).astimezone(UTC)
         self.applied_changes = dict(applied_changes or {})
         self._worlds: dict[datetime, Any] = {}
         self._catalog = PricingCatalog.load_default()

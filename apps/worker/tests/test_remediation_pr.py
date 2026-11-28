@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from remediation_fixtures import make_finding, make_resource
 from worker.domain import ValidationReport, ValidationStep
 from worker.remediation.pr_builder import build_pr, numbers_subset
-from remediation_fixtures import make_finding, make_resource
 
 
 def _report() -> ValidationReport:

@@ -26,7 +26,6 @@ for _var in ("ANTHROPIC_API_KEY", "SNIPOPS_ANTHROPIC_API_KEY", "SNIPOPS_GITHUB_A
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
-
 from app.core.config import get_settings  # noqa: E402
 
 get_settings.cache_clear()
@@ -50,10 +49,9 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def set_role(user_id: uuid.UUID, org_id: uuid.UUID, role: str) -> None:
-    from sqlalchemy import update
-
     from app.db.models import User
     from app.db.session import tenant_session
+    from sqlalchemy import update
 
     async with tenant_session(org_id) as s:
         await s.execute(update(User).where(User.id == user_id).values(role=role))

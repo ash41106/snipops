@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 import pytest
-
 from app.services.jobs import runner
 
 ENGINE_MODULES = (
