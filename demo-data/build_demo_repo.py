@@ -14,9 +14,11 @@ import argparse
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -140,12 +142,24 @@ def _build(target: Path) -> None:
         tracked = set(_git(["ls-files"], cwd=work).split("\n")) - {""}
         if tracked != expected:
             raise RuntimeError(f"scripted history does not cover the sample repo: {sorted(expected ^ tracked)}")
-        staging = Path(tmp) / "bare.git"
-        _git(["clone", "-q", "--bare", str(work), str(staging)])
-        if target.exists():
-            shutil.rmtree(target, ignore_errors=True)
+        # Clone beside the target: a cross-drive move cannot delete git's read-only objects on Windows.
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(staging), str(target))
+        staging = target.with_name(target.name + ".tmp")
+        _force_rmtree(staging)
+        _git(["clone", "-q", "--bare", str(work), str(staging)])
+        _force_rmtree(target)
+        staging.replace(target)
+
+
+def _force_rmtree(path: Path) -> None:
+    """``rmtree`` that also removes read-only files (git objects on Windows)."""
+
+    def _retry(func: Callable[[str], object], failed: str, _exc: BaseException) -> None:
+        os.chmod(failed, stat.S_IWRITE)
+        func(failed)
+
+    if path.exists():
+        shutil.rmtree(path, onexc=_retry)
 
 
 def ensure_demo_repo(cache_dir: Path | None = None, force: bool = False) -> Path:

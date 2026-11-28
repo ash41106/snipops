@@ -2,7 +2,8 @@
 
 These immutable dataclasses carry intermediate results between the deterministic runtime and
 static dependency analysis (:mod:`worker.safety.blast_radius`), the intent guardrail
-(:mod:`worker.safety.intent_guardrail`), the scoring engine (:mod:`worker.safety.policy_engine`)
+(:mod:`worker.safety.intent_guardrail`), the scoring and policy engines
+(:mod:`worker.safety.scoring`, :mod:`worker.safety.policy`)
 and the React Flow graph builder. Only :class:`worker.domain.SafetyEvaluation` (and the domain
 models it embeds) leaves the package.
 """

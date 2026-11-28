@@ -1,7 +1,7 @@
 # SnipOps — Progress & Handover
 
 > Living document: what is built, what is verified, what is left, and how to pick the work up.
-> Last updated: 2026-11-28 (sprint 2: six parallel work streams running; nothing from them is verified or committed yet).
+> Last updated: 2026-11-28 (sprint 2: detectors and safety gate landed; IaC, API, web and infra streams still running).
 
 ## 1. Where things stand
 
@@ -14,8 +14,8 @@
 | Pricing catalog | `apps/worker/worker/pricing/` | ✅ done, 19 tests | Dated On-Demand snapshot (120 EC2 types, 54 RDS classes, EBS/NAT/IPv4) + live refresh hook. |
 | Go `hcl-patcher` | `packages/hcl-patcher/` | 🚧 in progress | Comment-preserving `hclwrite` CLI: update/add/remove, inspect, fmt, validate, refs, JSON batch mode. |
 | Demo world | `demo-data/`, `providers/demo_*.py` | 🚧 in progress | Acme Cloud Corp: 42 resources, 90-day hourly telemetry, real Terraform repo, tfstate bucket, scripted git history. |
-| Discovery, telemetry, ML, detectors | `apps/worker/worker/{discovery,telemetry}.py`, `ml/`, `detectors/` | 🚧 in progress | Discovery, STL/FFT, PELT, optimizer, EBS + EC2 detectors committed. Now: RDS, NAT, EIP/snapshot detectors and `run_all_detectors`. |
-| IaC mapping + LLM + safety gate | `apps/worker/worker/{iac,llm,safety}/` | 🚧 in progress | Parsers, blast radius, LLM client committed. Now: `map_finding` waterfall, runbooks, `evaluate_finding`, intent guardrail, policy engine. |
+| Discovery, telemetry, ML, detectors | `apps/worker/worker/{discovery,telemetry}.py`, `ml/`, `detectors/` | ✅ detectors verified | All detectors + `run_all_detectors`; 18 tests on the demo world. |
+| IaC mapping + LLM + safety gate | `apps/worker/worker/{iac,llm,safety}/` | 🚧 safety done, IaC in progress | `evaluate_finding`, intent guardrail, scoring, policy: 47 tests. `map_finding` still being written. |
 | Remediation, GitHub App, ledger | `apps/worker/worker/{remediation,ledger}/`, `providers/github_live.py` | 🚧 in progress | Patch runner, sandboxed validation, rollback generator, PR builder, Cost Explorer verifier. |
 | API | `apps/api/` | 🚧 in progress | Core, DB, auth, services committed. `main.py`, remaining routers and tests are being written. |
 | Web: landing + auth | `apps/web/src/app/(marketing)`, `(auth)` | 🚧 in progress | Porcelain/iridescent design from the client reference, WebGL ribbon. |
@@ -59,6 +59,14 @@ the in-progress work above.
 3. `run.bat test` green, then `run.bat` smoke test in a browser.
 4. Playwright screenshots + demo GIF, then `README.md` (none exists yet).
 5. Confirm CI passes on GitHub.
+
+## 4a. Known issues / follow-ups
+
+* DR standby root volume: its gp2→gp3 finding is superseded by the instance teardown before the safety gate runs,
+  so it disappears even though the teardown is later blocked. Fix in `pipeline.py` (apply supersede after the gate).
+* Detector thresholds follow `SPEC.md` (idle NAT 14 d, idle RDS 21 d). The min-savings filter also keeps EIPs and
+  finding types whose fleet total reaches the threshold; otherwise most gp2→gp3 findings would vanish.
+* Safety gate adds one deduction beyond SPEC §7.3: `runtime_lookup_failed` −0.15.
 
 ## 5. Open decisions for the owner
 

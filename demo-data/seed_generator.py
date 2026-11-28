@@ -379,6 +379,10 @@ class MetricFactory:
         nrng = np.random.default_rng(_seed(rid, "net"))
         net_in = cpu / 100.0 * scale * nrng.uniform(0.8, 1.2, POINTS)
         net_out = cpu / 100.0 * scale * 1.6 * nrng.uniform(0.8, 1.2, POINTS)
+        if role == "etl":  # job queue removed with the drop: only agent heartbeats remain
+            idle = np.arange(POINTS) >= POINTS - 45 * 24
+            net_in = np.where(idle, nrng.uniform(20_000, 40_000, POINTS), net_in)
+            net_out = np.where(idle, nrng.uniform(20_000, 40_000, POINTS), net_out)
         out = {(EC2_NS, "CPUUtilization"): cpu, (EC2_NS, "NetworkIn"): net_in, (EC2_NS, "NetworkOut"): net_out}
         if mem is not None and e["cwagent_mem"]:
             out[(CWAGENT_NS, "mem_used_percent")] = np.clip(mem, 1.0, 100.0)
@@ -561,8 +565,7 @@ class DemoWorld:
         from worker.domain import NetworkDependencies
 
         e = BY_ID.get(resource_id)
-        hourly = monthly_cost(e) / 730.0 if e else 0.0
-        d: dict[str, Any] = {"resource_id": resource_id, "region": region, "hourly_usd": round(hourly, 6)}
+        d: dict[str, Any] = {"resource_id": resource_id, "region": region}
         if e is None:
             return NetworkDependencies(**d).model_dump(mode="json")
         sgd = lambda key, frm=(), by=(): {"group_id": SG[key][0], "group_name": SG[key][1],  # noqa: E731
@@ -572,7 +575,6 @@ class DemoWorld:
                                                        "request_count_30d": req, "protocol": "HTTP", "port": port}
         if e["kind"] == "ec2":
             role = e["role"]
-            d["kind"] = "ec2"
             d["network_interfaces"] = [{"eni_id": "eni-" + _digest("eni", resource_id).hex()[:17], "private_ip": self._instance_ip(e),
                                         "public_ip": _fake_ip(resource_id, "43") if role == "dr" else None, "attachment_instance_id": resource_id, "status": "in-use"}]
             if role in ("checkout", "search", "ingest"):
@@ -592,7 +594,6 @@ class DemoWorld:
                 d["cloudwatch_alarms"] = [{"alarm_name": "prod-dr-standby-mumbai-status-check", "metric_name": "StatusCheckFailed", "state": "OK", "actions_enabled": True}]
                 d["security_groups"] = [sgd("mumbai_app")]
         elif e["kind"] == "rds":
-            d["kind"], d["engine"] = "rds", "postgres"
             role = e["role"]
             d["security_groups"] = [sgd("orders_db", frm=("app",))] if role != "loadtest" else [sgd("stg_db")]
             if role == "replica":
