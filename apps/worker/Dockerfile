@@ -41,6 +41,15 @@ RUN set -eu; \
       "${AWS_PROVIDER_VERSION}" > /mirror-src/main.tf; \
     cd /mirror-src && /dl/terraform providers mirror -platform=linux_${TARGETARCH} /providers
 
+# Unpacked mirror layout: `terraform init` then links to the plugin instead of extracting ~775 MB into
+# the workspace, which lives on a noexec tmpfs at runtime (the plugin could not be executed there).
+RUN set -eu; \
+    cd /providers/registry.terraform.io/hashicorp/aws; \
+    out="${AWS_PROVIDER_VERSION}/linux_${TARGETARCH}"; mkdir -p "$out"; \
+    unzip -q terraform-provider-aws_*.zip -d "$out"; \
+    rm -f terraform-provider-aws_*.zip ./*.json; \
+    chmod -R a+rX /providers
+
 FROM python:${PYTHON_VERSION}-slim AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv

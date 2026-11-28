@@ -14,7 +14,7 @@
 | README + media | ✅ done | screenshots and `docs/media/demo.gif` captured from the running app |
 | Live AWS provider, IAM templates | ⚠️ stub-tested only | never run against a real AWS account |
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
-| Docker images | ✅ build in GitHub Actions | `docker compose up` itself still unverified |
+| Docker Compose stack | ✅ verified locally | demo scan, PR with all 7 validation steps, simulated merge, ledger on Postgres + Redis + Celery |
 | CI workflow | ✅ green on GitHub (run #9, commit 533508c, incl. PostgreSQL step) | Ruff, pytest, Go, web build, Terraform and cfn-lint on Linux |
 | Postgres row-level security | ✅ verified on PostgreSQL 16 | 8 isolation tests + the whole API suite run as the restricted `snipops_app` role |
 
@@ -47,10 +47,13 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 ## 4. Next steps (ordered)
 
-1. Run `docker compose up` end to end. (Fixed from code review, not yet run: workers now consume the `jobs` queue; demo repo cache moved to `/tmp`.)
-2. Real AWS + GitHub App trial. Note: demo orgs always use the simulated repo, so this needs a registered org with its own AWS account.
-3. Trial against a sandbox AWS account and a real GitHub App.
-4. Public hosted demo.
+1. Real AWS + GitHub App trial. Demo orgs always use the simulated repo, so this needs a registered org with its
+   own AWS account.
+2. Public hosted demo (HTTPS, real secrets).
+3. Product gaps before real customers: password reset, email verification, invites, billing, monitoring, legal,
+   hosted CloudFormation template, security review.
+
+Docker notes: set `POSTGRES_PORT` in `.env` if 5432 is taken; the first build needs about 15 GB of disk.
 
 ## 4a. Known issues / follow-ups
 
