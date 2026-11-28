@@ -14,8 +14,9 @@
 | README + media | ✅ done | screenshots and `docs/media/demo.gif` captured from the running app |
 | Live AWS provider, IAM templates | ⚠️ stub-tested only | never run against a real AWS account |
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
-| Docker images, compose, GitHub Actions | ⚠️ unverified | Docker not available on this machine; check the Actions tab |
-| Postgres row-level security | ⚠️ unverified | Postgres-only tests need CI |
+| Docker images | ✅ build in GitHub Actions | `docker compose up` itself still unverified |
+| CI workflow | ⚠️ lint fixed, result pending | first runs stopped on Ruff errors |
+| Postgres row-level security | ⚠️ untested | no Postgres test exists yet, and Postgres is not available locally |
 
 Legend: ✅ done & verified · ⚠️ needs attention
 
@@ -42,11 +43,11 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 * Python venv: `.venv` (Python 3.12). Editable installs: `apps/worker` (`worker`), `apps/api` (`app`).
 * Portable toolchains (gitignored): `.tools/go` (Go 1.27.4), `.tools/terraform` (1.17.2), `.tools/tflint` (0.66).
-* No Docker / Postgres / Redis / gh CLI locally — Postgres-only tests are marked `@pytest.mark.postgres` and run in CI.
+* No Docker / Postgres / Redis / gh CLI locally.
 
 ## 4. Next steps (ordered)
 
-1. Check the GitHub Actions run; fix whatever CI finds (first Linux and Postgres run).
+1. Check the CI run for commit 6f03c26; fix whatever it finds (first Linux run). Then add a Postgres RLS test.
 2. `docker compose up` on a machine with Docker.
 3. Trial against a sandbox AWS account and a real GitHub App.
 4. Public hosted demo.
