@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
-import { Moon, Radar, RotateCcw, Sun } from "lucide-react";
+import { Cloud, FileSpreadsheet, GitPullRequest, History, Moon, Radar, RotateCcw, ShieldCheck, Sun } from "lucide-react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -52,6 +52,13 @@ export function CommandPalette({
     staleTime: 30_000,
   });
 
+  const prs = useQuery({
+    queryKey: ["palette-prs"],
+    queryFn: () => api.prs.list({ state: "open,simulated_open", limit: 5 }),
+    enabled: open,
+    staleTime: 30_000,
+  });
+
   const run = (fn: () => void) => () => {
     onOpenChange(false);
     fn();
@@ -78,12 +85,38 @@ export function CommandPalette({
           <CommandItem value="toggle theme dark light" onSelect={run(() => setTheme(resolvedTheme === "dark" ? "light" : "dark"))}>
             {resolvedTheme === "dark" ? <Sun /> : <Moon />} Toggle theme
           </CommandItem>
+          <CommandItem value="edit safety policies thresholds protected tags" onSelect={run(() => router.push("/settings"))}>
+            <ShieldCheck /> Edit safety policies
+          </CommandItem>
+          <CommandItem value="audit log history" onSelect={run(() => router.push("/settings?tab=audit"))}>
+            <History /> View audit log
+          </CommandItem>
+          <CommandItem value="connect aws account onboarding role" onSelect={run(() => router.push("/onboarding?step=aws"))}>
+            <Cloud /> Connect an AWS account
+          </CommandItem>
+          <CommandItem value="export savings ledger csv download" onSelect={run(() => window.location.assign(api.ledger.exportUrl("csv")))}>
+            <FileSpreadsheet /> Export savings ledger (CSV)
+          </CommandItem>
           {me.data?.org.is_demo_mode && (
             <CommandItem value="reset demo data" onSelect={run(onReset)}>
               <RotateCcw /> Reset demo data
             </CommandItem>
           )}
         </CommandGroup>
+        {(prs.data?.items.length ?? 0) > 0 && (
+          <>
+            <CommandSeparator />
+            <CommandGroup heading="Open pull requests">
+              {prs.data!.items.map((p) => (
+                <CommandItem key={p.id} value={`pr ${p.pr_number ?? ""} ${p.title} ${p.resource_name ?? p.resource_id}`} onSelect={run(() => router.push(`/prs/${p.id}`))}>
+                  <GitPullRequest />
+                  <span className="truncate text-xs">{p.title}</span>
+                  <CommandShortcut>{usd(p.monthly_savings_usd, { whole: true })}/mo</CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </>
+        )}
         {(findings.data?.items.length ?? 0) > 0 && (
           <>
             <CommandSeparator />

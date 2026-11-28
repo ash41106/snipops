@@ -530,6 +530,8 @@ export interface Policy {
 
 export interface PolicyUpdate extends Omit<Policy, "slack_webhook_configured" | "updated_at"> {
   slack_webhook_url?: string | null;
+  /** Server-side flag that removes a stored webhook (omitting the URL keeps the current one). */
+  clear_slack_webhook?: boolean;
 }
 
 export interface AuditLog {

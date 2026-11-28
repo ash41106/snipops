@@ -20,6 +20,12 @@ const LINKS = [
 
 function Nav() {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   return (
     <header className="mk-nav">
       <Link href="/" aria-label="SnipOps home" className="mk-nav-brand">
@@ -33,15 +39,16 @@ function Nav() {
       <div className="mk-nav-end">
         <DemoButton className="mk-nav-demo">Launch live demo</DemoButton>
         <Link href="/register" className="mk-btn mk-btn--dark mk-btn--sm">Get Started</Link>
-        <button className="mk-burger" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button className="mk-burger" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="mk-menu" onClick={() => setOpen(!open)}>
           {open ? <X size={18} /> : <Menu size={18} />}
         </button>
       </div>
       {open && (
-        <div className="mk-menu">
+        <div className="mk-menu" id="mk-menu">
           {LINKS.map((l) => (
             <a key={l.label} href={l.href} onClick={() => setOpen(false)}>{l.label}</a>
           ))}
+          <Link href="/login" onClick={() => setOpen(false)}>Sign in</Link>
           <DemoButton className="mk-btn mk-btn--ghost">Launch live demo</DemoButton>
         </div>
       )}

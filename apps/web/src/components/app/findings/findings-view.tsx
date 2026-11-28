@@ -50,7 +50,7 @@ const columns = [
   }),
   col.display({ id: "env", header: "Env", cell: ({ row }) => <EnvBadge env={row.original.resource.environment} /> }),
   col.display({ id: "workload", header: "Workload", cell: ({ row }) => <WorkloadBadge workload={row.original.workload_class} /> }),
-  col.accessor("monthly_savings_usd", {
+  col.display({
     id: "savings",
     header: "Savings / mo",
     enableSorting: true,
@@ -58,7 +58,7 @@ const columns = [
       <span className="font-mono text-[13px] font-medium tabular-nums">{usd(row.original.monthly_savings_usd, { whole: true })}</span>
     ),
   }),
-  col.accessor("safety_score", {
+  col.display({
     id: "safety",
     header: "Safety",
     enableSorting: true,
@@ -147,13 +147,12 @@ export function FindingsView() {
   }, [qInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const query = useFindings(filters);
-  const items = query.data?.items ?? [];
+  const items = useMemo(() => query.data?.items ?? [], [query.data]);
   const total = query.data?.total ?? 0;
 
   const sorting: SortingState = [{ id: filters.sort === "safety" ? "safety" : filters.sort === "created" ? "created" : "savings", desc: filters.order !== "asc" }];
-  const table = useTable({
-    _features,
-    _rowModels: {},
+  const table = useTable<typeof _features, FindingSummary>({
+    features: _features,
     columns,
     data: items,
     manualSorting: true,

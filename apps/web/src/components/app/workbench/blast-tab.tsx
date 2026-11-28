@@ -215,7 +215,7 @@ export function BlastTab({ finding }: { finding: FindingDetail }) {
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
-              colorMode={resolvedTheme === "dark" ? "dark" : "light"}
+              className={resolvedTheme === "dark" ? "dark" : undefined}
               fitView
               fitViewOptions={{ padding: 0.2 }}
               nodesConnectable={false}

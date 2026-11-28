@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type Lang = "bash" | "hcl" | "diff" | "text";
+type Lang = "bash" | "hcl" | "diff" | "yaml" | "text";
 
 const cache = new Map<string, string>();
 

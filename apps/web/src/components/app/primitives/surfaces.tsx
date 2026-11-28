@@ -1,7 +1,7 @@
 "use client";
 
 import NumberFlow from "@number-flow/react";
-import { AlertTriangle, Inbox, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api/client";
@@ -201,5 +201,82 @@ export function ErrorState({
         )}
       </div>
     </div>
+  );
+}
+
+/** Black pill CTA from the brand reference (inverts to porcelain in Obsidian mode). */
+export const blackPill =
+  "rounded-full bg-[#221b1a] px-3.5 text-[#fbf6f1] hover:bg-[#221b1a]/85 dark:bg-[#f5ece6] dark:text-[#15110f] dark:hover:bg-[#f5ece6]/85";
+
+export function PageHeader({
+  eyebrow,
+  title,
+  meta,
+  actions,
+  className,
+}: {
+  eyebrow: string;
+  title: React.ReactNode;
+  meta?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-end justify-between gap-3", className)}>
+      <div className="min-w-0">
+        <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">{eyebrow}</p>
+        <h1 className="font-display text-4xl leading-tight tracking-tight">
+          {title}
+          {meta !== undefined && <span className="ml-2 text-2xl text-muted-foreground">{meta}</span>}
+        </h1>
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function Pager({
+  offset,
+  limit,
+  total,
+  onChange,
+  className,
+}: {
+  offset: number;
+  limit: number;
+  total: number;
+  onChange: (offset: number) => void;
+  className?: string;
+}) {
+  if (total <= limit) return null;
+  return (
+    <div className={cn("flex items-center justify-between border-t px-5 py-2.5 text-xs text-muted-foreground", className)}>
+      <span className="font-mono tabular-nums">
+        {offset + 1}–{Math.min(offset + limit, total)} of {total}
+      </span>
+      <div className="flex gap-1">
+        <Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - limit))}>
+          <ChevronLeft />
+        </Button>
+        <Button variant="outline" size="icon-sm" aria-label="Next page" disabled={offset + limit >= total} onClick={() => onChange(offset + limit)}>
+          <ChevronRight />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Skeleton rows for a table body while the first page loads. */
+export function TableSkeleton({ rows = 6, cols }: { rows?: number; cols: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, i) => (
+        <tr key={i} className="border-b last:border-0">
+          <td colSpan={cols} className="px-5 py-3">
+            <Skeleton className="h-7 w-full" />
+          </td>
+        </tr>
+      ))}
+    </>
   );
 }

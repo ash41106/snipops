@@ -15,6 +15,7 @@ import {
   PanelHeader,
   SafetyPill,
   StatusBadge,
+  blackPill,
   stepDetailChips,
 } from "@/components/app/primitives";
 import { useScan } from "@/components/app/scan/scan-provider";
@@ -90,7 +91,7 @@ function StatusSummary({ data }: { data: DashboardSummary }) {
       <PanelHeader title="Findings by status" description={`${total} total across ${data.resources_count} resources`} />
       <div className="px-5 pb-4 pt-3">
         <div className="flex h-2 overflow-hidden rounded-full bg-foreground/8">
-          {entries.map(({ s, n }) => (n > 0 ? <div key={s} style={{ width: `${(n / total) * 100}%`, background: STATUS_FILL[s] }} /> : null))}
+          {entries.map(({ s, n }) => (n > 0 && total > 0 ? <div key={s} style={{ width: `${(n / total) * 100}%`, background: STATUS_FILL[s] }} /> : null))}
         </div>
         <ul className="mt-3 divide-y">
           {entries.map(({ s, n }) => (
@@ -140,6 +141,15 @@ function LastScan({ data }: { data: DashboardSummary }) {
   );
 }
 
+function FirstScanButton() {
+  const { startScan, isRunning, starting, openOverlay } = useScan();
+  return (
+    <Button size="sm" className={blackPill} disabled={starting} onClick={() => (isRunning ? openOverlay() : void startScan())}>
+      <Radar /> {isRunning ? "View running scan" : "Run first scan"}
+    </Button>
+  );
+}
+
 function QuickWins({ data }: { data: DashboardSummary }) {
   return (
     <GlassPanel className="overflow-hidden">
@@ -181,7 +191,7 @@ function QuickWins({ data }: { data: DashboardSummary }) {
                   <td className="px-2 text-right font-mono tabular-nums">{usd(f.monthly_savings_usd, { whole: true })}</td>
                   <td className="px-2"><SafetyPill score={f.safety_score} /></td>
                   <td className="px-5 text-right">
-                    <Button asChild size="sm" className="rounded-full bg-[#221b1a] px-3 text-[#fbf6f1] hover:bg-[#221b1a]/85 dark:bg-[#f5ece6] dark:text-[#15110f]">
+                    <Button asChild size="sm" className={blackPill}>
                       <Link href={`/findings/${f.id}`}>Inspect &amp; Open PR</Link>
                     </Button>
                   </td>
@@ -199,7 +209,14 @@ export function DashboardView() {
   const q = useDashboard();
   const d = q.data;
 
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} title="Couldn't load the dashboard" />;
+  if (q.isError)
+    return (
+      <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6">
+        <GlassPanel>
+          <ErrorState error={q.error} onRetry={() => void q.refetch()} title="Couldn't load the dashboard" />
+        </GlassPanel>
+      </div>
+    );
 
   const wastePct = d && d.monthly_cloud_spend_usd > 0 ? (d.identified_waste_monthly_usd / d.monthly_cloud_spend_usd) * 100 : null;
   const category = (d?.by_category ?? []).slice().sort((a, b) => b.monthly_savings_usd - a.monthly_savings_usd);
@@ -215,9 +232,13 @@ export function DashboardView() {
             Cloud spend, <em className="text-coral">snipped.</em>
           </h1>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {d ? `${d.resources_count} resources · ${d.findings_count} findings · last scan ${relTime(d.last_scan?.finished_at ?? d.last_scan?.created_at)}` : <Skeleton className="h-4 w-64" />}
-        </p>
+        {d ? (
+          <p className="text-xs text-muted-foreground">
+            {d.resources_count} resources · {d.findings_count} findings · {d.last_scan ? `last scan ${relTime(d.last_scan.finished_at ?? d.last_scan.created_at)}` : "no scan yet"}
+          </p>
+        ) : (
+          <Skeleton className="h-4 w-64" />
+        )}
       </div>
 
       <section aria-label="Key metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -232,6 +253,7 @@ export function DashboardView() {
           <EmptyState
             title="No findings yet"
             description="Run your first scan to see idle and over-provisioned resources, with the telemetry to prove it."
+            action={<FirstScanButton />}
           />
         </GlassPanel>
       ) : (
