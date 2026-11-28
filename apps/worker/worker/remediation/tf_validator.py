@@ -187,7 +187,7 @@ def _native_steps(workspace: Path, dirs: list[str], timeout: int) -> list[Valida
         return [_step(n, "skipped", "native", 0, "hcl-patcher binary not found") for n in names]
     env = sanitized_env()
     steps: list[ValidationStep] = []
-    r = _run([patcher, "fmt", "--check", "--dir", str(workspace)], None, env, timeout)
+    r = _run([patcher, "fmt", "--check", "--repo-root", str(workspace), "--dir", str(workspace)], None, env, timeout)
     data = _json_or_none(r.output)
     ok = r.code == 0 and not (
         data is not None and any(data.get(k) is False for k in ("formatted", "valid", "ok", "success"))
@@ -197,7 +197,7 @@ def _native_steps(workspace: Path, dirs: list[str], timeout: int) -> list[Valida
     ref_diags: list[str] = []
     total_ms = 0
     for d in dirs:
-        r = _run([patcher, "validate", "--dir", str(workspace / d)], None, env, timeout)
+        r = _run([patcher, "validate", "--repo-root", str(workspace), "--dir", str(workspace / d)], None, env, timeout)
         total_ms += r.ms
         data = _json_or_none(r.output)
         if data is None:

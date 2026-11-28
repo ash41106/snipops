@@ -127,11 +127,12 @@ async def test_list_installation_repositories_paginates(keys: tuple[str, str]) -
     respx.post(f"{API}/app/installations/55/access_tokens").mock(
         return_value=httpx.Response(201, json={"token": "t55", "expires_at": "2027-01-15T09:00:00Z"}))
     page2 = f"{API}/installation/repositories?per_page=100&page=2"
+    # respx matches params as a subset, so the more specific page-2 route must come first.
+    r2 = respx.get(page2).mock(return_value=httpx.Response(
+        200, json={"repositories": [{"id": 2, "full_name": "o/b", "private": False, "default_branch": "dev"}]}))
     respx.get(f"{API}/installation/repositories", params={"per_page": "100"}).mock(return_value=httpx.Response(
         200, headers={"link": f'<{page2}>; rel="next", <{page2}>; rel="last"'},
         json={"repositories": [{"id": 1, "full_name": "o/a", "private": True, "default_branch": "main"}]}))
-    r2 = respx.get(page2).mock(return_value=httpx.Response(
-        200, json={"repositories": [{"id": 2, "full_name": "o/b", "private": False, "default_branch": "dev"}]}))
     out = await _provider(keys, Clock()).list_installation_repositories(55)
     assert [r["full_name"] for r in out] == ["o/a", "o/b"] and out[1]["default_branch"] == "dev"
     assert r2.calls[0].request.headers["authorization"] == "Bearer t55"

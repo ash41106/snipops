@@ -179,7 +179,9 @@ class GitHubAppVCSProvider(IVCSProvider):
         items: list[Any] = []
         url: str | None = path
         query = {"per_page": 100, **(params or {})}
-        while url:
+        seen: set[str] = set()
+        while url and url not in seen:  # never follow a "next" link that loops back
+            seen.add(url)
             resp = await self._api_call("GET", url, installation_id=installation_id, params=query if url == path else None)
             data = resp.json()
             items.extend(data[key] if key else data)

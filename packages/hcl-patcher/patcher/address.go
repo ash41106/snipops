@@ -77,13 +77,19 @@ func (ws *Workspace) resolve(p string) (string, string, *Error) {
 	}
 	abs = filepath.Clean(abs)
 	rel, ok := inside(ws.Root, abs)
-	if !ok {
-		return "", "", Errorf(CodePathOutsideRepo, "path %q is outside repo root", p)
-	}
+	// The root is stored symlink-resolved, so judge the target in the same form too: on
+	// Windows an 8.3 short name (ASHPRE~1) would otherwise look like it is outside the root.
 	if ev, err := filepath.EvalSymlinks(abs); err == nil {
-		if _, ok := inside(ws.Root, ev); !ok {
+		evRel, evOK := inside(ws.Root, ev)
+		if !evOK {
 			return "", "", Errorf(CodePathOutsideRepo, "path %q resolves outside repo root", p)
 		}
+		if !ok {
+			abs, rel, ok = ev, evRel, true
+		}
+	}
+	if !ok {
+		return "", "", Errorf(CodePathOutsideRepo, "path %q is outside repo root", p)
 	}
 	return abs, rel, nil
 }

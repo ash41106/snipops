@@ -159,7 +159,7 @@ async def test_demo_vcs_integration_api_worker(sandbox: Path) -> None:
                     attr="instance_type", value='"m6i.large"')]
     finding = make_finding(plan=plan)
     res = await service.remediate_finding(vcs=vcs, resource=make_resource(), finding=finding,
-                                          repo_full_name="acme/infra", base_branch="main", now=NOW)
+                                          repo_full_name=cls.REPO_FULL_NAME, base_branch="main", now=NOW)
     assert res.pr_state in ("open", "simulated_open") and res.workspace_cleaned
     assert "m6i.large" in res.unified_diff
     assert not _workspaces(sandbox)
