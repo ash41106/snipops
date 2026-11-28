@@ -45,10 +45,13 @@ if not exist "apps\web\node_modules" (
   call npm ci || (popd & exit /b 1)
   popd
 )
-if not exist "packages\hcl-patcher\bin\hcl-patcher.exe" (
-  echo Building hcl-patcher...
+rem Rebuild whenever Go is available (cached, so fast): a stale binary hides patcher fixes.
+"%GO%" version >nul 2>&1
+if errorlevel 1 (
+  if not exist "packages\hcl-patcher\bin\hcl-patcher.exe" echo Warning: Go not found, HCL patching is unavailable.
+) else (
   pushd packages\hcl-patcher
-  "%GO%" build -o bin\hcl-patcher.exe . || echo Warning: hcl-patcher not built. Install Go to enable HCL patching.
+  "%GO%" build -o bin\hcl-patcher.exe . || echo Warning: hcl-patcher build failed.
   popd
 )
 exit /b 0
