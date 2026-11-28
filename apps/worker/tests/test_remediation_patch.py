@@ -56,3 +56,21 @@ async def test_real_async_missing_block(tmp_path: Path) -> None:
     bad = OP.model_copy(update={"block_labels": ["aws_instance", "nope"]})
     prev = await patch_runner.run_patch_async([bad], tmp_path, dry_run=True)
     assert not prev.success and prev.error
+
+
+def test_orphaned_references_from_the_patcher_are_parsed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The Go CLI reports ``file`` / ``block``; a teardown with leftover references must not crash."""
+    from worker.remediation import patch_runner
+
+    reply = {
+        "success": True, "unified_diff": "", "files": ["envs/prod/dr.tf"], "lines_changed": 3,
+        "orphaned_references": [{
+            "file": "envs/prod/dr.tf", "line": 40, "column": 14, "expression": "aws_instance.dr_standby.private_ip",
+            "address": "aws_instance.dr_standby", "block": "aws_route53_record.checkout_secondary",
+        }],
+    }
+    monkeypatch.setattr(patch_runner, "_call", lambda *_: reply)
+    preview = patch_runner.run_patch([], tmp_path, dry_run=True)
+    [ref] = preview.orphaned_references
+    assert (ref.file_path, ref.line, ref.block_address) == (
+        "envs/prod/dr.tf", 40, "aws_route53_record.checkout_secondary")

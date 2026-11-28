@@ -51,6 +51,8 @@ async def current_ctx(request: Request, settings: Settings = Depends(get_setting
         ).scalar_one_or_none()
     if user is None:
         raise ApiError(401, "invalid_token", "Account no longer exists")
+    if claims.version != user.token_version:
+        raise ApiError(401, "token_revoked", "Session ended; please sign in again")
     return Ctx(user_id=user.id, org_id=user.org_id, role=user.role, email=user.email)
 
 

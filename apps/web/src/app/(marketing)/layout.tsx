@@ -4,7 +4,7 @@ import { DemoProvider } from "@/components/marketing/demo";
 import "./marketing.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3100"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
   title: "SnipOps — the autonomous agent for cloud waste",
   description:
     "SnipOps proves AWS waste with statistics, maps it to the exact Terraform line, and opens a safe, reviewable pull request. Read-only IAM. Humans merge. Savings verified against Cost Explorer.",

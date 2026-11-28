@@ -9,7 +9,7 @@ from datetime import timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Float, cast, func, or_, select
 
 from app.core.config import get_settings
@@ -18,10 +18,18 @@ from app.db.models import CloudAccount, CloudResource, GitConnection, Remediatio
 from app.db.session import tenant_session
 from app.deps import Ctx, engineer, viewer
 from app.services import ledger
-from app.services.common import add_audit, finding_query, now_utc, to_discovered, to_evaluated
-from app.services.jobs import runner
-from app.services.remediation import authorize_remediation
+from app.services.common import (
+    add_audit,
+    finding_query,
+    get_or_create_policy,
+    now_utc,
+    to_discovered,
+    to_evaluated,
+)
+from app.services.jobs import job_is_active, remediation_lock, runner
+from app.services.remediation import authorize_remediation, needs_override
 from app.services.serializers import finding_summary, pr_summary
+from app.services.validation import clean_text
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["findings"])
@@ -34,8 +42,16 @@ SORT_COLUMNS = {
 }
 
 
+MAX_OFFSET = 1_000_000_000
+
+
 class DismissBody(BaseModel):
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, value: str) -> str:
+        return clean_text(value, multiline=True)
 
 
 class RemediateBody(BaseModel):
@@ -62,7 +78,7 @@ async def list_findings(
     sort: Literal["savings", "safety", "created"] = "savings",
     order: Literal["asc", "desc"] = "desc",
     limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=MAX_OFFSET),
     ctx: Ctx = viewer,
 ) -> dict[str, Any]:
     query = finding_query(ctx.org_id)
@@ -79,13 +95,15 @@ async def list_findings(
         query = query.where(cast(WasteFinding.monthly_savings_usd, Float) >= min_savings)
     if min_safety_score is not None:
         query = query.where(cast(WasteFinding.safety_score, Float) >= min_safety_score)
-    if q:
-        like = f"%{q.strip().lower()}%"
+    if q and (term := q.replace("\x00", "").strip().lower()):
+        # "%" and "_" typed by the user are literal characters, not wildcards.
+        term = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{term}%"
         query = query.where(
             or_(
-                func.lower(CloudResource.name).like(like),
-                func.lower(CloudResource.resource_id).like(like),
-                func.lower(WasteFinding.finding_type).like(like),
+                func.lower(CloudResource.name).like(like, escape="\\"),
+                func.lower(CloudResource.resource_id).like(like, escape="\\"),
+                func.lower(WasteFinding.finding_type).like(like, escape="\\"),
             )
         )
     column = SORT_COLUMNS[sort]
@@ -176,6 +194,8 @@ async def get_finding(finding_id: str, ctx: Ctx = viewer) -> dict[str, Any]:
                 .order_by(RemediationPR.created_at.desc())
             )
         ).first()
+        policy = await get_or_create_policy(s, ctx.org_id)
+        threshold = float(policy.min_safety_score_manual_pr)
     preview = finding.patch_preview
     if preview is None and pr_row is None and finding.status not in {"dismissed", "ignored_by_policy"}:
         preview = await _compute_preview(ctx, finding)
@@ -206,6 +226,7 @@ async def get_finding(finding_id: str, ctx: Ctx = viewer) -> dict[str, Any]:
             "rollback_preview": pr_row[0].rollback_script if pr_row else _rollback_preview(finding, resource, account_id),
             "pr": pr_summary(pr_row[0], finding, resource, pr_row[1]) if pr_row else None,
             "dismissed_reason": finding.dismissed_reason,
+            "requires_override": needs_override(finding, threshold),
         }
     )
     return out
@@ -325,6 +346,10 @@ async def finding_telemetry(
 async def dismiss_finding(finding_id: str, body: DismissBody, ctx: Ctx = engineer) -> dict[str, Any]:
     fid = _uuid(finding_id, "finding")
     async with ctx.tx() as s:
+        await _load(ctx, s, fid)  # 404 for other tenants before revealing anything about jobs
+    if await job_is_active(ctx.org_id, remediation_lock(fid)):
+        raise conflict("remediation_in_progress", "A pull request is being prepared for this finding")
+    async with ctx.tx() as s:
         finding, resource, account_id = await _load(ctx, s, fid)
         open_pr = (
             await s.execute(
@@ -337,7 +362,7 @@ async def dismiss_finding(finding_id: str, body: DismissBody, ctx: Ctx = enginee
         if finding.status in {"pr_created", "merged"} or open_pr is not None:
             raise conflict("has_pull_request", "A pull request exists for this finding; close it instead")
         finding.status = "dismissed"
-        finding.dismissed_reason = body.reason.strip()
+        finding.dismissed_reason = body.reason
         finding.updated_at = now_utc()
         add_audit(
             s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="finding_dismissed", target_id=str(fid),
@@ -378,6 +403,7 @@ async def remediate(finding_id: str, body: RemediateBody | None = None, ctx: Ctx
     job_id = await runner.submit(
         "remediation", ctx.org_id, ctx.user_id,
         {"finding_id": str(fid), "user_id": str(ctx.user_id), "override_safety": body.override_safety},
+        lock_key=remediation_lock(fid),
     )
     return {"job_id": str(job_id)}
 

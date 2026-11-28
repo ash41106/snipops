@@ -104,11 +104,18 @@ async def ledger_summary(ctx: Ctx = viewer) -> dict[str, Any]:
 
 
 @router.get("/ledger/entries")
-async def ledger_entries(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0), ctx: Ctx = viewer) -> dict[str, Any]:
+async def ledger_entries(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0, le=1_000_000_000), ctx: Ctx = viewer) -> dict[str, Any]:
     async with ctx.tx() as s:
         rows = await ledger.entry_rows(s, ctx.org_id)
     items = [ledger_entry(*r) for r in rows]
     return {"items": items[offset : offset + limit], "total": len(items)}
+
+
+def _spreadsheet_safe(value: Any) -> Any:
+    """Stop a resource name such as ``=HYPERLINK(...)`` being run as a formula by a spreadsheet."""
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
 
 
 @router.get("/ledger/export")
@@ -130,7 +137,7 @@ async def ledger_export(format: str = Query("csv", pattern="^(csv|json)$"), ctx:
     ]
     writer = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
     writer.writeheader()
-    writer.writerows(items)
+    writer.writerows([{k: _spreadsheet_safe(v) for k, v in item.items()} for item in items])
     return Response(
         buf.getvalue(),
         media_type="text/csv",

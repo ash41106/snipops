@@ -91,7 +91,7 @@ export function DemoBanner({ onReset }: { onReset: () => void }) {
       <p className="min-w-0 flex-1 basis-80 font-medium text-foreground/90">
         Interactive Sandbox Mode — Running live ML, Go HCL Patching &amp; Blast-Radius Engine on Acme Cloud Corp (90-day dataset)
       </p>
-      <div className="flex shrink-0 gap-2">
+      <div className="flex max-w-full flex-wrap gap-2">
         <Button asChild size="sm" className="rounded-full bg-[#221b1a] px-3 text-[#fbf6f1] hover:bg-[#221b1a]/85 dark:bg-[#f5ece6] dark:text-[#15110f]">
           <Link href="/onboarding">Connect Your Real AWS Account</Link>
         </Button>

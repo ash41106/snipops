@@ -54,6 +54,7 @@ os.environ.update(
         "SNIPOPS_RUN_MIGRATIONS_ON_STARTUP": "false",
         "SNIPOPS_GITHUB_WEBHOOK_SECRET": "test-webhook-secret",
         "SNIPOPS_JWT_SECRET": "test-jwt-secret-" + "x" * 40,
+        "SNIPOPS_ENCRYPTION_KEY": "dGVzdC1vbmx5LWVuY3J5cHRpb24ta2V5LTAxMjM0NTY=",
         "SNIPOPS_SANDBOX_ROOT": str(_DB_DIR / "sandbox"),
     }
 )

@@ -210,7 +210,7 @@ function PoliciesTab({ policy, isAdmin }: { policy: Policy; isAdmin: boolean }) 
           <SliderRow
             id="auto-pr"
             label="Auto-PR safety threshold"
-            description="At or above this score, enabled finding types open pull requests automatically."
+            description="After each scan, enabled finding types at or above this score open pull requests automatically (not in the demo sandbox)."
             value={draft.min_safety_score_auto_pr}
             min={0.5}
             max={1}

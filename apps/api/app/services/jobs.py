@@ -5,13 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from datetime import UTC, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
+from app.core.errors import ApiError
 from app.db.models import Job
 from app.db.session import get_db, tenant_session
+from app.db.system import list_org_refs
 from app.services.common import now_utc
 
 logger = logging.getLogger(__name__)
@@ -43,11 +47,90 @@ def initial_steps(kind: str) -> list[dict[str, Any]]:
     ]
 
 
-async def create_job(org_id: uuid.UUID, kind: str, created_by: uuid.UUID | None) -> uuid.UUID:
-    job = Job(org_id=org_id, kind=kind, status="queued", steps=initial_steps(kind), created_by=created_by)
+SCAN_LOCK = "scan"
+# Matches the Celery task time limit: a job older than this can no longer be doing any work.
+STALE_LOCK_AFTER = timedelta(hours=1)
+ACTIVE_STATUSES = ("queued", "running")
+
+
+def remediation_lock(finding_id: uuid.UUID | str) -> str:
+    return f"remediation:{finding_id}"
+
+
+class JobBusy(ApiError):
+    """The same work is already queued or running for this organization."""
+
+    def __init__(self, lock_key: str) -> None:
+        scan = lock_key == SCAN_LOCK
+        super().__init__(
+            409,
+            "scan_in_progress" if scan else "remediation_in_progress",
+            "A scan is already running" if scan else "A pull request is already being prepared for this finding",
+        )
+
+
+async def _release_stale_lock(org_id: uuid.UUID, lock_key: str) -> bool:
     async with tenant_session(org_id) as s:
-        s.add(job)
-    return job.id
+        job = (
+            await s.execute(select(Job).where(Job.org_id == org_id, Job.lock_key == lock_key))
+        ).scalar_one_or_none()
+        if job is None:
+            return True
+        created = job.created_at if job.created_at.tzinfo else job.created_at.replace(tzinfo=UTC)
+        if job.status in ACTIVE_STATUSES and now_utc() - created < STALE_LOCK_AFTER:
+            return False
+        if job.status in ACTIVE_STATUSES:
+            job.status, job.error, job.finished_at = "failed", "Job timed out", now_utc()
+        job.lock_key = None
+    return True
+
+
+async def create_job(
+    org_id: uuid.UUID, kind: str, created_by: uuid.UUID | None, lock_key: str | None = None
+) -> uuid.UUID:
+    """Insert a queued job. With ``lock_key`` the database guarantees only one such job at a time."""
+    for attempt in (1, 2):
+        job = Job(
+            org_id=org_id, kind=kind, status="queued", steps=initial_steps(kind), created_by=created_by,
+            lock_key=lock_key,
+        )
+        try:
+            async with tenant_session(org_id) as s:
+                s.add(job)
+            return job.id
+        except IntegrityError:
+            if lock_key is None:
+                raise
+            if attempt == 2 or not await _release_stale_lock(org_id, lock_key):
+                raise JobBusy(lock_key) from None
+    raise AssertionError("unreachable")
+
+
+async def job_is_active(org_id: uuid.UUID, lock_key: str) -> bool:
+    async with tenant_session(org_id) as s:
+        found = (
+            await s.execute(
+                select(Job.id).where(
+                    Job.org_id == org_id, Job.lock_key == lock_key, Job.status.in_(ACTIVE_STATUSES)
+                )
+            )
+        ).scalars().first()
+    return found is not None
+
+
+async def recover_interrupted_jobs() -> int:
+    """Inline mode only: at startup no job can be running, so fail any left over from a crash."""
+    recovered = 0
+    for org_id, _, _ in await list_org_refs():
+        async with tenant_session(org_id) as s:
+            jobs = (
+                await s.execute(select(Job).where(Job.org_id == org_id, Job.status.in_(ACTIVE_STATUSES)))
+            ).scalars().all()
+            for job in jobs:
+                job.status, job.lock_key, job.finished_at = "failed", None, now_utc()
+                job.error = "Interrupted by a server restart"
+                recovered += 1
+    return recovered
 
 
 class JobFailure(Exception):
@@ -115,6 +198,7 @@ class JobTracker:
                     entry["finished_at"] = ts
             job.steps = steps
             job.status = "completed"
+            job.lock_key = None
             job.progress_pct = 100
             job.current_step = "completed"
             job.result = result
@@ -133,6 +217,7 @@ class JobTracker:
                     entry["detail"] = {"error": error[:500]}
             job.steps = steps
             job.status = "failed"
+            job.lock_key = None
             job.error = error[:4000]
             job.result = result
             job.finished_at = now_utc()
@@ -158,11 +243,23 @@ async def execute_job(kind: str, org_id: uuid.UUID, job_id: uuid.UUID, payload: 
         else:
             raise ValueError(f"unknown job kind {kind!r}")
         await tracker.complete(result)
+        if kind in {"scan", "demo_reset"}:
+            await _after_scan(org_id)
     except JobFailure as exc:
         await tracker.fail(str(exc), exc.result)
     except Exception as exc:
         logger.exception("job %s (%s) failed", job_id, kind)
         await tracker.fail(f"{type(exc).__name__}: {exc}")
+
+
+async def _after_scan(org_id: uuid.UUID) -> None:
+    """Auto-PR runs after the scan job has succeeded; its own failure must not fail the scan."""
+    from app.services.auto_pr import open_auto_prs
+
+    try:
+        await open_auto_prs(org_id)
+    except Exception:
+        logger.exception("auto-PR pass failed for org %s", org_id)
 
 
 class JobRunner:
@@ -175,9 +272,11 @@ class JobRunner:
         org_id: uuid.UUID,
         created_by: uuid.UUID | None,
         payload: dict[str, Any] | None = None,
+        *,
+        lock_key: str | None = None,
     ) -> uuid.UUID:
         payload = payload or {}
-        job_id = await create_job(org_id, kind, created_by)
+        job_id = await create_job(org_id, kind, created_by, lock_key)
         settings = get_settings()
         if settings.task_mode == "celery":
             from worker.celery_app import celery_app

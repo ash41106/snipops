@@ -228,7 +228,7 @@ export function FinalCta() {
     <section className="mk-sheet mk-cta">
       <div className="mk-wrap mk-center">
         <h2 className="mk-h2">
-          See <span className="mk-serif">$18.4k a month</span> turn into a pull request.
+          See <span className="mk-serif">$17.7k a month</span> turn into a pull request.
         </h2>
         <p className="mk-lede">Spin up the Acme Cloud Corp sandbox. No AWS account, no credentials, about a minute.</p>
         <div className="mk-hero-cta">

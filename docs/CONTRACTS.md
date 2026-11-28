@@ -288,7 +288,7 @@ numbers (USD, 2 dp). Timestamps ISO-8601 UTC. Lists: `{"items": [...], "total": 
 POST /auth/register {org_name, full_name, email, password}            -> Session
 POST /auth/login    {email, password}                                    -> Session
 POST /auth/demo-session {}                                               -> Session   (public; provisions/attaches demo org + runs first scan if none)
-POST /auth/logout                                                        -> 204
+POST /auth/logout                                                        -> 204 (revokes every token of that user)
 GET  /auth/me                                                            -> {user: User, org: Org}
 POST /demo/reset                                                         -> {job_id}  (demo orgs only)
 
@@ -326,6 +326,8 @@ GET  /findings/{id}/telemetry?resolution=1h|6h -> {resource_id, window_days, ser
      reference_lines: [{metric, label, value}], markers: [{ts, label, kind: "changepoint"|"spike"}]}
 POST /findings/{id}/dismiss {reason}                       -> FindingSummary
 POST /findings/{id}/remediate {override_safety?: bool, override_reason?: str} -> {job_id}
+     (override needed when status is blocked_safety or score < policy manual threshold, see FindingDetail
+      requires_override; 409 remediation_in_progress while one is already running)
 GET  /jobs/{job_id} -> Job = {id, kind: "scan"|"remediation"|"verification"|"demo_reset", status:
      "queued"|"running"|"completed"|"failed", current_step, progress_pct, steps: [{key, label,
      status: "pending"|"running"|"completed"|"failed", started_at, finished_at, detail}],
@@ -364,8 +366,9 @@ POST /cloud-accounts {display_name, role_arn, regions: [str], tf_state_bucket?, 
 GET  /cloud-accounts -> {items: [CloudAccount], total} ; DELETE /cloud-accounts/{id} -> 204
 CloudAccount = {id, provider, display_name, account_id, role_arn, regions, tf_state_bucket,
   tf_state_prefix, status, last_error, last_scanned_at, created_at}
-POST /git-connections/github/callback {installation_id, setup_action?} -> {installation_id, repositories: [{full_name, default_branch, private}]}
-POST /git-connections {installation_id, repo_full_name, default_branch?, root_dir?} -> GitConnection
+POST /git-connections/github/callback {installation_id, code, setup_action?} -> {installation_id, grant, repositories: [{full_name, default_branch, private}]}
+     (code = GitHub OAuth code; 403 installation_not_verified unless that user can access the installation)
+POST /git-connections {installation_id, grant, repo_full_name, default_branch?, root_dir?} -> GitConnection
 GET  /git-connections -> {items: [GitConnection], total}
 
 POST /webhooks/github  (X-Hub-Signature-256 HMAC verified; pull_request events)

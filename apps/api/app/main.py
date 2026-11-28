@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -14,10 +15,12 @@ from sqlalchemy import text
 
 from app.core.config import VERSION, Settings, get_settings
 from app.core.errors import install_error_handlers
+from app.core.http import BodyLimitMiddleware, SecurityHeadersMiddleware
 from app.core.rate_limit import SlidingWindowLimiter
 from app.db.session import close_db, get_db, init_db
 from app.routers import analytics, auth, connections, findings, jobs, prs, settings, webhooks
-from app.services.jobs import runner
+from app.services.demo import cleanup_expired_demos
+from app.services.jobs import recover_interrupted_jobs, runner
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +48,16 @@ def _install_rate_limit(app: FastAPI, cfg: Settings) -> None:
         return await call_next(request)
 
 
+async def _local_housekeeping(interval_seconds: float = 1800.0) -> None:
+    """Inline mode has no Celery beat, so expired demo organizations are removed from here."""
+    while True:
+        try:
+            await cleanup_expired_demos()
+        except Exception:
+            logger.exception("demo cleanup failed")
+        await asyncio.sleep(interval_seconds)
+
+
 def create_app(cfg: Settings | None = None) -> FastAPI:
     cfg = cfg or get_settings()
 
@@ -57,9 +70,15 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             await run_migrations()
             logger.info("database schema is at head (%s)", "sqlite" if cfg.is_sqlite else "postgresql")
         logger.info("SnipOps API %s ready (task mode: %s)", VERSION, cfg.task_mode)
+        housekeeping: asyncio.Task[None] | None = None
+        if cfg.task_mode == "inline":
+            await recover_interrupted_jobs()
+            housekeeping = asyncio.create_task(_local_housekeeping())
         try:
             yield
         finally:
+            if housekeeping is not None:
+                housekeeping.cancel()
             await runner.cancel_all()
             await close_db()
 
@@ -68,12 +87,17 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         version=VERSION,
         description="Snip cloud waste. Ship the PR.",
         lifespan=lifespan,
-        docs_url=f"{API_PREFIX}/docs",
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        docs_url=f"{API_PREFIX}/docs" if cfg.api_docs_enabled else None,
+        openapi_url=f"{API_PREFIX}/openapi.json" if cfg.api_docs_enabled else None,
         redoc_url=None,
     )
     install_error_handlers(app)
     _install_rate_limit(app, cfg)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        limit=cfg.max_request_body_bytes,
+        overrides={f"{API_PREFIX}/webhooks/": webhooks.MAX_BODY_BYTES},
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list,
@@ -82,6 +106,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
         expose_headers=["Content-Disposition", "Retry-After"],
     )
+    app.add_middleware(SecurityHeadersMiddleware, hsts=cfg.cookie_secure, docs_prefix=f"{API_PREFIX}/docs")
 
     api = APIRouter(prefix=API_PREFIX)
 

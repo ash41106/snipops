@@ -9,18 +9,29 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from worker.providers.factory import build_vcs_provider
+from worker.safety.policy import find_protected_tag
 
 from app.core.config import get_settings
 from app.core.errors import ApiError, conflict, forbidden, not_found
 from app.db.models import CloudAccount, CloudResource, GitConnection, RemediationPR, User, WasteFinding
 from app.db.session import tenant_session
-from app.services.common import add_audit, finding_query, now_utc, to_discovered, to_evaluated
+from app.services.common import (
+    add_audit,
+    finding_query,
+    get_or_create_policy,
+    now_utc,
+    to_discovered,
+    to_evaluated,
+)
 from app.services.jobs import JobFailure, JobTracker
 from app.services.notifications import notify_slack
 
 logger = logging.getLogger(__name__)
 
-BLOCKING_SCORE = 0.85
+
+def needs_override(finding: WasteFinding, manual_threshold: float) -> bool:
+    """Blocked by the scan (policy or a blocking check), or below the organization's current threshold."""
+    return finding.status == "blocked_safety" or round(finding.safety_score * 1000) < round(manual_threshold * 1000)
 
 
 async def authorize_remediation(
@@ -41,6 +52,11 @@ async def authorize_remediation(
         raise conflict("already_remediated", "A pull request already exists for this finding")
     if finding.status in {"dismissed", "ignored_by_policy"}:
         raise conflict("not_remediable", f"Finding is {finding.status}; it cannot be remediated")
+    resource: CloudResource = row[1]
+    policy = await get_or_create_policy(session, org_id)
+    # Tags protected after the last scan apply immediately, without waiting for a rescan.
+    if find_protected_tag(resource.tags or {}, policy.protected_tags or {}):
+        raise conflict("protected_resource", "This resource carries a protected tag")
     action = finding.recommended_action or {}
     if not action.get("automatable", True) or not finding.manual_pr_allowed:
         raise conflict(
@@ -53,13 +69,14 @@ async def authorize_remediation(
             "no_patch_plan",
             "This resource has no Terraform patch plan (unmanaged / ClickOps); use the Verified Ops Runbook.",
         )
-    if finding.safety_score < BLOCKING_SCORE:
+    if needs_override(finding, policy.min_safety_score_manual_pr):
         if role != "admin":
             raise forbidden("Only an admin can override a safety block")
         if not override_safety:
             raise conflict(
                 "safety_blocked",
-                f"Safety score {finding.safety_score:.3f} is below {BLOCKING_SCORE}; an admin override is required",
+                f"Blocked by the safety gate (score {finding.safety_score:.3f}, manual-PR threshold "
+                f"{policy.min_safety_score_manual_pr:.2f}); an admin override is required",
             )
         if not (override_reason or "").strip():
             raise ApiError(422, "override_reason_required", "A reason is required to override the safety gate")
@@ -100,6 +117,17 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
         if row is None:
             raise JobFailure("finding not found")
         finding, resource, aws_account_id, _account = row
+        # Checked again under the job lock: the finding may have changed since the request was accepted.
+        existing = (
+            await s.execute(
+                select(RemediationPR.id).where(
+                    RemediationPR.org_id == org_id, RemediationPR.finding_id == finding_id,
+                    RemediationPR.pr_state.in_(["open", "simulated_open", "merged", "simulated_merged"]),
+                )
+            )
+        ).scalars().first()
+        if existing is not None or finding.status not in {"open", "blocked_safety"}:
+            raise JobFailure(f"finding is {finding.status}; no pull request was opened")
         git = (
             await s.execute(
                 select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at)

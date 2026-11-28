@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.core.errors import conflict, forbidden, not_found
 from app.db.models import RemediationPR, SavingsLedger
@@ -31,7 +31,7 @@ def _pr_id(value: str) -> uuid.UUID:
 async def list_prs(
     state: str | None = None,
     limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=1_000_000_000),
     ctx: Ctx = viewer,
 ) -> dict[str, Any]:
     query = pr_query(ctx.org_id)
@@ -98,8 +98,18 @@ async def simulate_merge(pr_id: str, ctx: Ctx = engineer) -> dict[str, Any]:
         org = await get_org(s, ctx.org_id)
         if not org.is_demo_mode:
             raise forbidden("Simulated merges are only available in demo organizations")
+        # Claim the PR in one statement: of several concurrent requests exactly one gets the row.
+        claimed = await s.execute(
+            update(RemediationPR)
+            .where(
+                RemediationPR.id == pid, RemediationPR.org_id == ctx.org_id,
+                RemediationPR.pr_state.in_(OPEN_PR_STATES),
+            )
+            .values(pr_state="simulated_merged")
+            .execution_options(synchronize_session=False)
+        )
         pr, finding, resource, email = await _load(ctx, s, pid)
-        if pr.pr_state not in OPEN_PR_STATES:
+        if claimed.rowcount != 1:  # type: ignore[attr-defined]
             raise conflict("pr_not_open", f"Pull request is {pr.pr_state}; only open PRs can be merged")
         await ledger.simulate_merge(s, org, pr, finding, ctx.user_id)
         entries = await _ledger_for(s, ctx, pid)

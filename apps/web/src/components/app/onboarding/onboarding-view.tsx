@@ -336,7 +336,6 @@ function GithubStep({ isAdmin, onDone }: { isAdmin: boolean; onDone: () => void 
   const sp = useSearchParams();
   const conns = useGitConnections();
   const [installation, setInstallation] = useState<GithubCallbackResult | null>(null);
-  const [manualId, setManualId] = useState("");
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("");
   const [rootDir, setRootDir] = useState(".");
@@ -344,11 +343,11 @@ function GithubStep({ isAdmin, onDone }: { isAdmin: boolean; onDone: () => void 
   const [error, setError] = useState<string | null>(null);
   const consumed = useRef(false);
 
-  const lookup = async (id: number, setupAction?: string) => {
+  const lookup = async (id: number, code: string, setupAction?: string) => {
     setError(null);
     setBusy(true);
     try {
-      const res = await api.git.githubCallback(id, setupAction);
+      const res = await api.git.githubCallback(id, code, setupAction);
       setInstallation(res);
       const first = res.repositories[0];
       if (first) {
@@ -362,16 +361,18 @@ function GithubStep({ isAdmin, onDone }: { isAdmin: boolean; onDone: () => void 
     }
   };
 
-  // GitHub redirects back with ?installation_id=&setup_action= after the app is installed.
+  // GitHub redirects back with ?installation_id=&code=&setup_action= after the app is installed.
+  // The one-time code proves the installation is yours; an installation id alone is not accepted.
   const instParam = sp.get("installation_id");
   useEffect(() => {
     if (!instParam || consumed.current || !isAdmin) return;
     consumed.current = true;
     const setup = sp.get("setup_action") ?? undefined;
-    void lookup(Number(instParam), setup);
+    void lookup(Number(instParam), sp.get("code") ?? "", setup);
     const next = new URLSearchParams(sp.toString());
     next.delete("installation_id");
     next.delete("setup_action");
+    next.delete("code");
     next.delete("state");
     next.set("step", "github");
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
@@ -383,7 +384,7 @@ function GithubStep({ isAdmin, onDone }: { isAdmin: boolean; onDone: () => void 
     setError(null);
     setBusy(true);
     try {
-      await api.git.create({ installation_id: installation.installation_id, repo_full_name: repo, default_branch: branch || undefined, root_dir: rootDir || "." });
+      await api.git.create({ installation_id: installation.installation_id, grant: installation.grant, repo_full_name: repo, default_branch: branch || undefined, root_dir: rootDir || "." });
       void qc.invalidateQueries({ queryKey: qk.gitConnections });
       toast.success("Repository connected", { description: repo });
       setInstallation(null);
@@ -414,31 +415,12 @@ function GithubStep({ isAdmin, onDone }: { isAdmin: boolean; onDone: () => void 
                 </a>
               </Button>
             )}
-            <form
-              className="flex items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (/^\d+$/.test(manualId)) void lookup(Number(manualId));
-              }}
-            >
-              <div className="space-y-1.5">
-                <Label htmlFor="inst-id" className="text-xs">
-                  {installUrl ? "Already installed? Installation ID" : "Installation ID"}
-                </Label>
-                <Input
-                  id="inst-id"
-                  inputMode="numeric"
-                  value={manualId}
-                  onChange={(e) => setManualId(e.target.value.replace(/\D/g, ""))}
-                  placeholder="51234567"
-                  className="h-8 w-40 font-mono text-xs"
-                  disabled={!isAdmin}
-                />
-              </div>
-              <Button type="submit" variant="outline" size="sm" className="h-8 rounded-full" disabled={!isAdmin || busy || !manualId}>
-                {busy && !installation ? <Loader2 className="animate-spin" /> : null} Look up repositories
-              </Button>
-            </form>
+            {isAdmin && busy && !installation && <Loader2 className="size-4 animate-spin" aria-label="Checking installation" />}
+            <p className="max-w-md text-xs text-muted-foreground">
+              {installUrl
+                ? "GitHub sends you back here after installing. Already installed? Open it again and save the repository access."
+                : "The GitHub App is not configured on this server (NEXT_PUBLIC_GITHUB_APP_SLUG)."}
+            </p>
           </div>
 
           {installation && (
@@ -629,8 +611,8 @@ export function OnboardingView() {
           <Skeleton className="h-96 rounded-2xl" />
         </div>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <div className="lg:sticky lg:top-4 lg:self-start">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
             <StepRail steps={steps} active={active} onSelect={go} />
           </div>
           <div className="min-w-0">

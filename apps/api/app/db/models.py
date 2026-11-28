@@ -105,6 +105,8 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(Text)
     full_name: Mapped[str] = mapped_column(Text, nullable=False)
     role: Mapped[str] = mapped_column(Text, default="engineer", nullable=False)
+    # Bumped on logout; session tokens carrying an older value are rejected.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
@@ -291,11 +293,16 @@ class AuditLog(Base):
 
 class Job(Base):
     __tablename__ = "jobs"
-    __table_args__ = (Index("idx_jobs_org_created", "org_id", "created_at"),)
+    __table_args__ = (
+        Index("idx_jobs_org_created", "org_id", "created_at"),
+        Index("uq_jobs_org_lock", "org_id", "lock_key", unique=True),
+    )
     id: Mapped[uuid.UUID] = _uuid_pk()
     org_id: Mapped[uuid.UUID] = _org_fk()
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, default="queued", nullable=False)
+    # Set while the job is queued/running; unique per org, so the same work cannot run twice at once.
+    lock_key: Mapped[str | None] = mapped_column(Text)
     current_step: Mapped[str | None] = mapped_column(Text)
     progress_pct: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     steps: Mapped[list[Any]] = mapped_column(JSONType, default=list)

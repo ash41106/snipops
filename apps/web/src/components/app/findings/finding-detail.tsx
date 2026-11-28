@@ -69,7 +69,7 @@ function RemediateDialog({
   const [reason, setReason] = useState("");
   const job = useJob(jobId);
   const handled = useRef<string | null>(null);
-  const needsOverride = !finding.manual_pr_allowed;
+  const needsOverride = finding.requires_override;
 
   useEffect(() => {
     if (!open) {
@@ -357,7 +357,9 @@ export function FindingDetailView({ id }: { id: string }) {
 
   const f = q.data;
   const canAct = me.data?.user.role !== "viewer";
-  const actionable = (f.status === "open" || f.status === "blocked_safety") && !f.pr && f.recommended_action.action !== "advisory";
+  // manual_pr_allowed=false means runbook only; requires_override means an admin may force a PR.
+  const actionable = (f.status === "open" || f.status === "blocked_safety") && !f.pr && f.manual_pr_allowed;
+  const overrideNeedsAdmin = f.requires_override && me.data?.user.role !== "admin";
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-5 px-4 py-6 sm:px-6">
@@ -396,8 +398,13 @@ export function FindingDetailView({ id }: { id: string }) {
               </Button>
             ) : (
               actionable && (
-                <Button className={blackPill} disabled={!canAct} onClick={() => setRemediate(true)} title={canAct ? undefined : "Viewers can't open pull requests"}>
-                  <Sparkles /> {f.manual_pr_allowed ? "Open verified PR" : "Review override"}
+                <Button
+                  className={blackPill}
+                  disabled={!canAct || overrideNeedsAdmin}
+                  onClick={() => setRemediate(true)}
+                  title={!canAct ? "Viewers can't open pull requests" : overrideNeedsAdmin ? "Only an admin can override a safety block" : undefined}
+                >
+                  <Sparkles /> {f.requires_override ? "Review override" : "Open verified PR"}
                 </Button>
               )
             )}
@@ -441,7 +448,9 @@ export function FindingDetailView({ id }: { id: string }) {
               </li>
               <li className="flex items-center justify-between">
                 <span>Manual PR allowed</span>
-                <Pill tone={f.manual_pr_allowed ? "good" : "bad"}>{f.manual_pr_allowed ? "yes" : "override required"}</Pill>
+                <Pill tone={f.manual_pr_allowed && !f.requires_override ? "good" : "bad"}>
+                  {!f.manual_pr_allowed ? "no, runbook only" : f.requires_override ? "admin override" : "yes"}
+                </Pill>
               </li>
               <li className="flex items-center justify-between">
                 <span>Mapping</span>

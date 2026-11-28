@@ -58,6 +58,17 @@ def run_cli(args: list[str], cwd: str | None = None) -> dict[str, Any]:
     return _call(args, None, cwd)
 
 
+def _reference(raw: dict[str, Any]) -> IacReference:
+    """hcl-patcher names the location ``file`` / ``block`` (the containing block)."""
+    return IacReference(
+        file_path=raw["file"],
+        line=raw["line"],
+        column=raw.get("column") or 1,
+        block_address=raw.get("block") or None,
+        expression=raw["expression"],
+    )
+
+
 def run_patch(ops: list[PatchOp], repo_root: str | Path, *, dry_run: bool) -> PatchPreview:
     """Apply (or dry-run) ``ops`` against ``repo_root``. Failures become ``success=False`` previews
     when the patcher reports them, and raise :class:`PatchRunnerError` for infrastructure errors."""
@@ -73,7 +84,7 @@ def run_patch(ops: list[PatchOp], repo_root: str | Path, *, dry_run: bool) -> Pa
             success=False,
             error=f"{err.get('code', 'error')}: {err.get('message', 'patch failed')}",
         )
-    orphans = [IacReference.model_validate(o) for o in data.get("orphaned_references") or []]
+    orphans = [_reference(o) for o in data.get("orphaned_references") or []]
     return PatchPreview(
         success=True,
         unified_diff=data.get("unified_diff") or "",

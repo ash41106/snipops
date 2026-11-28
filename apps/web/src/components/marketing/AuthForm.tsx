@@ -5,8 +5,12 @@ import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { api, ApiError } from "@/lib/api/client";
+import { safeNext } from "@/lib/safe-next";
 import { Wordmark } from "@/components/brand/Logo";
 import { DemoButton, DemoProvider } from "./demo";
+
+// Zod otherwise probes `new Function`, which the Content-Security-Policy forbids.
+z.config({ jitless: true });
 
 const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid work email."),
@@ -15,7 +19,7 @@ const loginSchema = z.object({
 const registerSchema = loginSchema.extend({
   org_name: z.string().trim().min(2, "Organization name needs at least 2 characters."),
   full_name: z.string().trim().min(2, "Enter your full name."),
-  password: z.string().min(8, "Use at least 8 characters."),
+  password: z.string().min(10, "Use at least 10 characters."),
 });
 
 type Mode = "login" | "register";
@@ -57,7 +61,7 @@ function Form({ mode }: { mode: Mode }) {
       if (reg) await api.auth.register({ org_name: d.org_name, full_name: d.full_name, email: d.email, password: d.password });
       else await api.auth.login(d.email, d.password);
       const next = new URLSearchParams(window.location.search).get("next");
-      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+      router.push(safeNext(next, window.location.origin));
     } catch (err) {
       setFormError(
         err instanceof ApiError && err.status < 502 && err.status !== 0

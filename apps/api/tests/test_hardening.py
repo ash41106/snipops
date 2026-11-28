@@ -1,0 +1,351 @@
+"""Regression tests for the 2026-11 security and reliability review."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import uuid
+from datetime import timedelta
+from typing import Any
+
+import httpx
+import pytest
+from app.core import security
+from app.core.config import (
+    DEFAULT_ENCRYPTION_KEY,
+    DEFAULT_JWT_SECRET,
+    Settings,
+    get_settings,
+    resolve_secrets,
+)
+from app.core.rate_limit import limiter
+from app.db.models import CloudResource, GitConnection, Job, Organization, RemediationPR, User, WasteFinding
+from app.db.session import tenant_session
+from app.services import github_oauth, jobs, ledger
+from app.services.auto_pr import open_auto_prs
+from app.services.common import now_utc
+from app.services.notifications import is_slack_webhook
+from sqlalchemy import select, update
+
+from .conftest import register, set_role
+from .test_rbac_tenancy import seed_finding
+
+PASSWORD = "correct-horse-battery"
+
+
+async def _update(org_id: str, model: Any, **values: Any) -> None:
+    oid = uuid.UUID(org_id)
+    column = model.id if model is Organization else model.org_id
+    async with tenant_session(oid) as s:
+        await s.execute(update(model).where(column == oid).values(**values))
+
+
+@pytest.fixture
+def stuck_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Jobs are accepted but never finish, so concurrency is deterministic."""
+
+    async def never(*_: Any, **__: Any) -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(jobs, "execute_job", never)
+
+
+# --- sessions and passwords ------------------------------------------------------------------
+
+
+async def test_logout_revokes_the_token(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    assert (await client.get("/auth/me", headers=s["headers"])).status_code == 200
+    assert (await client.post("/auth/logout", headers=s["headers"])).status_code == 204
+    revoked = await client.get("/auth/me", headers=s["headers"])
+    assert revoked.status_code == 401 and revoked.json()["detail"]["code"] == "token_revoked"
+    again = await client.post("/auth/login", json={"email": s["email"], "password": PASSWORD})
+    fresh = {"Authorization": f"Bearer {again.json()['access_token']}"}
+    client.cookies.clear()
+    assert (await client.get("/auth/me", headers=fresh)).status_code == 200
+
+
+async def test_login_hashes_once_for_known_and_unknown_accounts(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = await register(client)
+    calls: list[bool] = []
+    real = security.verify_password
+
+    def counting(password: str, password_hash: str | None) -> bool:
+        calls.append(password_hash is not None)
+        return real(password, password_hash)
+
+    monkeypatch.setattr(security, "verify_password", counting)
+    for email in (s["email"], "nobody@example.com"):
+        calls.clear()
+        resp = await client.post("/auth/login", json={"email": email, "password": "wrong-password"})
+        assert resp.status_code == 401 and len(calls) == 1
+
+
+async def test_account_limit_ignores_client_address(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = await register(client)
+    limiter.reset()
+    monkeypatch.setattr(get_settings(), "rate_limit_enabled", True)
+    monkeypatch.setattr(get_settings(), "auth_rate_limit_per_minute", 10_000)
+    codes = []
+    for i in range(get_settings().auth_account_limit_per_15_min + 3):
+        resp = await client.post(
+            "/auth/login", json={"email": s["email"], "password": "wrong"}, headers={"X-Forwarded-For": f"10.0.0.{i}"}
+        )
+        codes.append(resp.status_code)
+    assert codes[-3:] == [429, 429, 429]
+    limiter.reset()
+
+
+@pytest.mark.parametrize("field", ["org_name", "full_name"])
+@pytest.mark.parametrize("value", ["      ", "ab\x00cd"])
+async def test_register_rejects_blank_and_control_characters(
+    client: httpx.AsyncClient, field: str, value: str
+) -> None:
+    body = {"org_name": "Org", "full_name": "Name", "email": f"{uuid.uuid4().hex}@example.com", "password": PASSWORD}
+    assert (await client.post("/auth/register", json={**body, field: value})).status_code == 422
+
+
+def test_public_secrets_are_never_used(tmp_path: Any) -> None:
+    local = Settings(
+        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'a.db').as_posix()}", task_mode="inline",
+        cookie_secure=False, jwt_secret=DEFAULT_JWT_SECRET, encryption_key=DEFAULT_ENCRYPTION_KEY,
+    )
+    resolved = resolve_secrets(local)
+    assert resolved.jwt_secret != DEFAULT_JWT_SECRET and resolved.encryption_key != DEFAULT_ENCRYPTION_KEY
+    assert len(resolved.master_key()) == 32
+    again = resolve_secrets(local.model_copy(update={"jwt_secret": "", "encryption_key": ""}))
+    assert again.jwt_secret == resolved.jwt_secret  # persisted, so sessions survive a restart
+    server = Settings(database_url="postgresql+asyncpg://u:p@db/x", jwt_secret=DEFAULT_JWT_SECRET)
+    with pytest.raises(RuntimeError, match="SNIPOPS_JWT_SECRET"):
+        resolve_secrets(server)
+
+
+# --- request handling ------------------------------------------------------------------------
+
+
+async def test_body_limit_headers_and_docs(client: httpx.AsyncClient) -> None:
+    huge = b'{"email":"a@example.com","password":"' + b"A" * 2_000_000 + b'"}'
+    resp = await client.post("/auth/login", content=huge, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 413 and resp.json()["detail"]["code"] == "payload_too_large"
+
+    async def chunks() -> Any:
+        for _ in range(30):
+            yield b"x" * 100_000
+
+    assert (await client.post("/auth/login", content=chunks())).status_code == 413
+    health = await client.get("/health")
+    assert health.headers["content-security-policy"].startswith("default-src 'none'")
+    assert health.headers["cache-control"] == "no-store"
+    assert health.headers["x-content-type-options"] == "nosniff"
+    assert (await client.get("/docs")).status_code == 404
+    assert (await client.get("/openapi.json")).status_code == 404
+
+
+async def test_huge_numbers_and_wildcards(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    await seed_finding(s["org"]["id"])
+    for path in ("/findings", "/prs", "/ledger/entries", "/audit-logs"):
+        resp = await client.get(path, params={"offset": 10**30}, headers=s["headers"])
+        assert resp.status_code == 422, path
+    resp = await client.post(
+        "/git-connections/github/callback", json={"installation_id": 10**30}, headers=s["headers"]
+    )
+    assert resp.status_code == 422
+    # "_" is literal: it matches gp2_to_gp3, while "d_ta" no longer matches "data".
+    for q, total in (("%", 0), ("_", 1), ("d_ta", 0), ("data", 1)):
+        assert (await client.get("/findings", params={"q": q}, headers=s["headers"])).json()["total"] == total, q
+
+
+async def test_policy_limits_and_slack_allow_list(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    base = {"min_monthly_savings_usd": 25, "min_safety_score_auto_pr": 0.92, "min_safety_score_manual_pr": 0.85}
+    for bad in (
+        {"protected_tags": {f"k{i}": "v" for i in range(51)}},
+        {"protected_tags": {"k": "v" * 257}},
+        {"slack_webhook_url": "https://127.0.0.1:9/x"},
+        {"slack_webhook_url": "https://169.254.169.254/latest/meta-data"},
+        {"slack_webhook_url": "https://hooks.slack.com.evil.example/x"},
+        {"slack_webhook_url": "https://hooks.slack.com@127.0.0.1/x"},
+    ):
+        resp = await client.put("/policies", json={**base, **bad}, headers=s["headers"])
+        assert resp.status_code == 422, bad
+    assert is_slack_webhook("https://hooks.slack.com/services/T/B/X")
+
+
+async def test_ledger_csv_neutralises_formulas(client: httpx.AsyncClient) -> None:
+    from app.db.models import SavingsLedger
+
+    s = await register(client)
+    ids = await seed_finding(s["org"]["id"])
+    await _update(s["org"]["id"], CloudResource, name='=HYPERLINK("http://evil.example","x")')
+    async with tenant_session(uuid.UUID(s["org"]["id"])) as session:
+        session.add(SavingsLedger(
+            org_id=uuid.UUID(s["org"]["id"]), pr_id=uuid.UUID(ids["pr_id"]), verification_window="T+7d",
+            predicted_monthly_usd=1.0, verified_monthly_usd=1.0, variance_pct=-1.5, method="m", simulated=True,
+            cost_explorer_proof={},
+        ))
+    csv_text = (await client.get("/ledger/export?format=csv", headers=s["headers"])).text
+    assert "'=HYPERLINK" in csv_text and ",=HYPERLINK" not in csv_text and ',"=HYPERLINK' not in csv_text
+    assert ",-1.5," in csv_text  # numbers stay numbers
+
+
+async def test_signed_but_malformed_webhooks_are_400(client: httpx.AsyncClient) -> None:
+    for payload in (
+        {"action": "x", "pull_request": "s", "repository": {}},
+        {"action": "closed", "pull_request": {"number": 1}, "repository": {"full_name": "a/b"}, "sender": "bob"},
+        {"action": "closed", "pull_request": {"number": 10**20}, "repository": {"full_name": "a/b"}},
+    ):
+        body = json.dumps(payload).encode()
+        sig = "sha256=" + hmac.new(b"test-webhook-secret", body, hashlib.sha256).hexdigest()
+        resp = await client.post(
+            "/webhooks/github", content=body,
+            headers={"X-Hub-Signature-256": sig, "X-GitHub-Event": "pull_request"},
+        )
+        assert resp.status_code == 400, payload
+
+
+# --- safety gate -----------------------------------------------------------------------------
+
+
+async def test_current_policy_governs_the_safety_gate(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    h = s["headers"]
+    ids = await seed_finding(s["org"]["id"], safety=0.90, with_pr=False)
+    path = f"/findings/{ids['finding_id']}"
+    assert (await client.get(path, headers=h)).json()["requires_override"] is False
+    policy = {"min_monthly_savings_usd": 25, "min_safety_score_auto_pr": 0.99, "min_safety_score_manual_pr": 0.95}
+    assert (await client.put("/policies", json=policy, headers=h)).status_code == 200
+    assert (await client.get(path, headers=h)).json()["requires_override"] is True
+    blocked = await client.post(f"{path}/remediate", json={}, headers=h)
+    assert blocked.status_code == 409 and blocked.json()["detail"]["code"] == "safety_blocked"
+    await set_role(uuid.UUID(s["user"]["id"]), uuid.UUID(s["org"]["id"]), "engineer")
+    assert (await client.post(f"{path}/remediate", json={}, headers=h)).status_code == 403
+
+
+async def test_blocked_status_and_protected_tags_apply(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    h = s["headers"]
+    ids = await seed_finding(s["org"]["id"], safety=0.99, with_pr=False)
+    path = f"/findings/{ids['finding_id']}/remediate"
+    await _update(s["org"]["id"], WasteFinding, status="blocked_safety")  # a blocking check, high score
+    resp = await client.post(path, json={}, headers=h)
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "safety_blocked"
+    await _update(s["org"]["id"], CloudResource, tags={"finops-ignore": "true"})
+    resp = await client.post(path, json={"override_safety": True, "override_reason": "please"}, headers=h)
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "protected_resource"
+
+
+# --- concurrency -----------------------------------------------------------------------------
+
+
+async def test_one_remediation_per_finding(client: httpx.AsyncClient, stuck_jobs: None) -> None:
+    s = await register(client)
+    h = s["headers"]
+    ids = await seed_finding(s["org"]["id"], with_pr=False)
+    path = f"/findings/{ids['finding_id']}"
+    codes = [r.status_code for r in await asyncio.gather(
+        *(client.post(f"{path}/remediate", json={}, headers=h) for _ in range(6))
+    )]
+    assert sorted(codes) == [200, 409, 409, 409, 409, 409]
+    dismiss = await client.post(f"{path}/dismiss", json={"reason": "no"}, headers=h)
+    assert dismiss.status_code == 409 and dismiss.json()["detail"]["code"] == "remediation_in_progress"
+
+
+async def test_one_scan_per_org_and_stale_locks_expire(client: httpx.AsyncClient, stuck_jobs: None) -> None:
+    s = await register(client)
+    h = s["headers"]
+    await seed_finding(s["org"]["id"], with_pr=False)
+    codes = [r.status_code for r in await asyncio.gather(
+        *(client.post("/scans/trigger", json={}, headers=h) for _ in range(5))
+    )]
+    assert sorted(codes) == [202, 409, 409, 409, 409]
+    busy = await client.post("/scans/trigger", json={}, headers=h)
+    assert busy.json()["detail"]["code"] == "scan_in_progress"
+    await _update(s["org"]["id"], Job, created_at=now_utc() - timedelta(hours=2))
+    assert (await client.post("/scans/trigger", json={}, headers=h)).status_code == 202
+    assert await jobs.recover_interrupted_jobs() >= 1
+    assert (await client.post("/scans/trigger", json={}, headers=h)).status_code == 202
+
+
+async def test_concurrent_simulated_merges(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no_verification(*_: Any, **__: Any) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(ledger, "verify_pr", no_verification)
+    s = await register(client)
+    ids = await seed_finding(s["org"]["id"])
+    await _update(s["org"]["id"], Organization, is_demo_mode=True)
+    await _update(s["org"]["id"], RemediationPR, pr_state="simulated_open")
+    codes = [r.status_code for r in await asyncio.gather(
+        *(client.post(f"/prs/{ids['pr_id']}/simulate-merge", headers=s["headers"]) for _ in range(5))
+    )]
+    assert sorted(codes) == [200, 409, 409, 409, 409]
+
+
+# --- auto-PR ---------------------------------------------------------------------------------
+
+
+async def test_auto_pr_honours_policy(client: httpx.AsyncClient, stuck_jobs: None) -> None:
+    s = await register(client)
+    org_id = s["org"]["id"]
+    oid = uuid.UUID(org_id)
+    await seed_finding(org_id, safety=0.97, with_pr=False)
+    await _update(org_id, WasteFinding, auto_pr_eligible=True, manual_pr_allowed=True)
+    assert await open_auto_prs(oid) == []  # no repository connected
+    async with tenant_session(oid) as session:
+        session.add(GitConnection(org_id=oid, installation_id=1, repo_full_name="acme/infra"))
+    assert await open_auto_prs(oid) == []  # prod needs manual approval by default
+    await _update(org_id, CloudResource, environment="dev")
+    await _update(org_id, Organization, is_demo_mode=True)
+    assert await open_auto_prs(oid) == []  # demo organizations stay manual
+    await _update(org_id, Organization, is_demo_mode=False)
+    assert len(await open_auto_prs(oid)) == 1
+    assert await open_auto_prs(oid) == []  # already running
+    async with tenant_session(oid) as session:
+        job = (await session.execute(select(Job).where(Job.org_id == oid))).scalar_one()
+        user = (await session.execute(select(User).where(User.org_id == oid))).scalar_one()
+    assert job.kind == "remediation" and job.created_by is None and user.token_version == 0
+
+
+# --- GitHub installation ownership -----------------------------------------------------------
+
+
+async def test_installation_must_be_proven(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.routers import connections
+
+    settings = get_settings()
+    for name in ("github_app_id", "github_app_private_key", "github_client_id", "github_client_secret"):
+        monkeypatch.setattr(settings, name, "configured")
+
+    async def owns(_: Settings, code: str, installation_id: int) -> bool:
+        return code == "owner-code" and installation_id == 4242
+
+    async def repos(_: Settings, __: int) -> list[dict[str, Any]]:
+        return [{"full_name": "victim-corp/private-infra", "default_branch": "main", "private": True}]
+
+    monkeypatch.setattr(github_oauth, "user_can_access_installation", owns)
+    monkeypatch.setattr(connections, "_installation_repos", repos)
+    victim, attacker = await register(client), await register(client)
+    callback = "/git-connections/github/callback"
+    repo = {"installation_id": 4242, "repo_full_name": "victim-corp/private-infra"}
+
+    for body in ({"installation_id": 4242}, {"installation_id": 4242, "code": "guess"}):
+        resp = await client.post(callback, json=body, headers=attacker["headers"])
+        assert resp.status_code == 403 and "repositories" not in resp.json()
+    assert (await client.post("/git-connections", json=repo, headers=attacker["headers"])).status_code == 403
+
+    ok = await client.post(callback, json={"installation_id": 4242, "code": "owner-code"}, headers=victim["headers"])
+    assert ok.status_code == 200
+    grant = ok.json()["grant"]
+    stolen = await client.post("/git-connections", json={**repo, "grant": grant}, headers=attacker["headers"])
+    assert stolen.status_code == 403
+    as_session = await client.get("/auth/me", headers={"Authorization": f"Bearer {grant}"})
+    assert as_session.status_code == 401
+    mine = await client.post("/git-connections", json={**repo, "grant": grant}, headers=victim["headers"])
+    assert mine.status_code == 201, mine.text

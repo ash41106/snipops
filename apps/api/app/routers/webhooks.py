@@ -56,7 +56,10 @@ async def github_webhook(request: Request) -> JSONResponse:
         pr_payload = payload["pull_request"]
         number = int(pr_payload.get("number") or payload["number"])
         repo = str(payload["repository"]["full_name"])
-    except (ValueError, KeyError, TypeError) as exc:
+        sender = (payload.get("sender") or {}).get("login")
+        if not 0 < number < 2**31:
+            raise ValueError("pull request number out of range")
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ApiError(400, "invalid_payload", "Malformed pull_request payload") from exc
 
     ref = await find_pr_by_repo_number(repo, number)
@@ -73,6 +76,8 @@ async def github_webhook(request: Request) -> JSONResponse:
                 select(WasteFinding).where(WasteFinding.id == pr.finding_id, WasteFinding.org_id == org_id)
             )
         ).scalar_one()
+        if pr.pr_state.startswith("simulated"):  # demo sandbox PRs are not real GitHub PRs
+            return JSONResponse({"status": "ignored", "reason": "simulated pull request"}, status_code=202)
         if action == "closed" and pr_payload.get("merged"):
             new_state = "merged"
             pr.pr_state = "merged"
@@ -92,7 +97,7 @@ async def github_webhook(request: Request) -> JSONResponse:
             add_audit(
                 s, org_id=org_id, actor_type="webhook", action=f"pr_{new_state}", target_id=str(pr_id),
                 metadata={"repo": repo, "pr_number": number, "delivery": delivery,
-                          "sender": (payload.get("sender") or {}).get("login")},
+                          "sender": sender},
             )
     if new_state == "merged":
         logger.info("PR %s merged; T+7d / T+30d verification scheduled by the ledger beat", pr_id)

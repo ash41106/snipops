@@ -9,17 +9,14 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from app.core.errors import ApiError, conflict, not_found
+from app.core.errors import ApiError, not_found
 from app.db.models import CloudAccount, Job
 from app.deps import Ctx, engineer, viewer
 from app.services.common import add_audit
-from app.services.jobs import runner
+from app.services.jobs import SCAN_LOCK, runner
 from app.services.serializers import job_out
 
 router = APIRouter(tags=["jobs"])
-
-ACTIVE = ("queued", "running")
-
 
 class TriggerScanBody(BaseModel):
     cloud_account_id: uuid.UUID | None = None
@@ -56,21 +53,14 @@ async def trigger_scan(body: TriggerScanBody | None = None, ctx: Ctx = engineer)
             if body.cloud_account_id:
                 raise not_found("cloud account")
             raise ApiError(409, "no_cloud_account", "Connect an AWS account before scanning")
-        active = (
-            await s.execute(
-                select(Job.id).where(
-                    Job.org_id == ctx.org_id, Job.kind.in_(["scan", "demo_reset"]), Job.status.in_(ACTIVE)
-                )
-            )
-        ).scalars().first()
-        if active is not None:
-            raise conflict("scan_in_progress", f"A scan is already running (job {active})")
+    payload = {"cloud_account_id": str(body.cloud_account_id)} if body.cloud_account_id else {}
+    # Raises 409 scan_in_progress when a scan (or demo reset) is already running.
+    job_id = await runner.submit("scan", ctx.org_id, ctx.user_id, payload, lock_key=SCAN_LOCK)
+    async with ctx.tx() as s:
         add_audit(
             s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="scan_triggered",
             target_id=str(body.cloud_account_id) if body.cloud_account_id else None,
         )
-    payload = {"cloud_account_id": str(body.cloud_account_id)} if body.cloud_account_id else {}
-    job_id = await runner.submit("scan", ctx.org_id, ctx.user_id, payload)
     return {"job_id": str(job_id)}
 
 

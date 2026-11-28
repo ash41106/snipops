@@ -15,7 +15,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import ApiError, conflict, not_found
 from app.db.models import CloudAccount, GitConnection
 from app.deps import Ctx, admin, engineer, viewer
-from app.services import demo, onboarding
+from app.services import demo, github_oauth, onboarding
 from app.services.common import add_audit, get_org
 from app.services.serializers import cloud_account_out, git_connection_out
 
@@ -133,13 +133,20 @@ async def delete_cloud_account(account_id: str, ctx: Ctx = admin) -> Response:
     return Response(status_code=204)
 
 
+MAX_INSTALLATION_ID = 2**62
+
+
 class GithubCallbackBody(BaseModel):
-    installation_id: int = Field(gt=0)
-    setup_action: str | None = None
+    installation_id: int = Field(gt=0, le=MAX_INSTALLATION_ID)
+    # OAuth code GitHub appends to the redirect; proves the user can access the installation.
+    code: str | None = Field(default=None, max_length=512)
+    setup_action: str | None = Field(default=None, max_length=64)
 
 
 class GitConnectionBody(BaseModel):
-    installation_id: int = Field(gt=0)
+    installation_id: int = Field(gt=0, le=MAX_INSTALLATION_ID)
+    # Returned by the callback above, valid for one organization and installation.
+    grant: str | None = Field(default=None, max_length=2048)
     repo_full_name: str = Field(pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", max_length=200)
     default_branch: str | None = Field(default=None, max_length=255)
     root_dir: str | None = Field(default=None, max_length=500)
@@ -164,13 +171,24 @@ async def _installation_repos(settings: Settings, installation_id: int) -> list[
 
 @router.post("/git-connections/github/callback")
 async def github_callback(body: GithubCallbackBody, ctx: Ctx = admin) -> dict[str, Any]:
-    repos = await _installation_repos(get_settings(), body.installation_id)
+    settings = get_settings()
+    github_oauth.require_configured(settings)
+    if not body.code or not await github_oauth.user_can_access_installation(settings, body.code, body.installation_id):
+        async with ctx.tx() as s:
+            add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="github_installation_rejected",
+                      target_id=str(body.installation_id))
+        raise ApiError(
+            403, "installation_not_verified",
+            "GitHub did not confirm that you can access this installation. Install the app from this page again.",
+        )
+    repos = await _installation_repos(settings, body.installation_id)
     async with ctx.tx() as s:
         add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="github_app_installed",
                   target_id=str(body.installation_id),
                   metadata={"setup_action": body.setup_action, "repositories": len(repos)})
     return {
         "installation_id": body.installation_id,
+        "grant": github_oauth.issue_grant(settings, ctx.org_id, body.installation_id),
         "repositories": [
             {"full_name": r["full_name"], "default_branch": r.get("default_branch", "main"), "private": bool(r.get("private"))}
             for r in repos
@@ -180,7 +198,10 @@ async def github_callback(body: GithubCallbackBody, ctx: Ctx = admin) -> dict[st
 
 @router.post("/git-connections", status_code=201)
 async def create_git_connection(body: GitConnectionBody, ctx: Ctx = admin) -> dict[str, Any]:
-    repos = await _installation_repos(get_settings(), body.installation_id)
+    settings = get_settings()
+    github_oauth.require_configured(settings)
+    github_oauth.check_grant(settings, body.grant or "", ctx.org_id, body.installation_id)
+    repos = await _installation_repos(settings, body.installation_id)
     match = next((r for r in repos if r["full_name"].lower() == body.repo_full_name.lower()), None)
     if match is None:
         raise ApiError(422, "repo_not_accessible", f"The GitHub App installation cannot access {body.repo_full_name}")

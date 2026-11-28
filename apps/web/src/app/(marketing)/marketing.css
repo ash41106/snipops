@@ -27,7 +27,8 @@
 :where(.mk-root a) { color: inherit; text-decoration: none; }
 .mk-root :focus-visible { outline: 2px solid var(--mk-ink); outline-offset: 3px; border-radius: 6px; }
 .mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.mk-root p, .mk-root h1, .mk-root h2, .mk-root h3 { margin: 0; }
+/* :where keeps this reset weaker than component classes such as .mk-lede, which set their own margins. */
+:where(.mk-root p, .mk-root h1, .mk-root h2, .mk-root h3) { margin: 0; }
 
 .mk-sheet {
   position: relative;
@@ -112,9 +113,9 @@
 .mk-pipe { height: 640vh; margin-top: clamp(56px, 7vw, 100px); }
 .mk-pipe-stick { position: sticky; top: 0; height: 100vh; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(32px, 5vw, 80px); align-items: center; }
 .mk-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.mk-stages li { padding: 4px 0; opacity: 0.38; transition: opacity 0.4s; }
+.mk-stages li { padding: 4px 0; opacity: 0.65; transition: opacity 0.4s; }
 .mk-stages li[data-active="true"] { opacity: 1; }
-.mk-stages li[data-done="true"] { opacity: 0.6; }
+.mk-stages li[data-done="true"] { opacity: 0.82; }
 .mk-stages button { display: flex; align-items: center; gap: 14px; background: none; border: 0; padding: 6px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .mk-stage-n { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid currentColor; display: grid; place-items: center; font-size: 13px; font-weight: 400; transition: background 0.3s, color 0.3s; }
 li[data-active="true"] .mk-stage-n { background: #000; color: #fff; border-color: #000; }
@@ -271,6 +272,9 @@ li[data-active="true"] .mk-stage-n { background: #000; color: #fff; border-color
   .mk-stages li > p { padding-left: 0; }
   .mk-foot { grid-template-columns: 1fr; }
   .mk-btn { padding: 0 22px; }
+  .mk-nav { column-gap: 14px; }
+  .mk-nav-end { gap: 8px; }
+  .mk-nav-end .mk-btn { padding: 0 14px; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mk-root *, .mk-root *::before, .mk-root *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

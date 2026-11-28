@@ -376,6 +376,7 @@ export interface FindingDetail extends Omit<FindingSummary, "resource"> {
   rollback_preview: string | null;
   pr: PullRequestSummary | null;
   dismissed_reason: string | null;
+  requires_override: boolean;
 }
 
 export interface TelemetrySeries {
@@ -580,5 +581,6 @@ export interface GitConnection {
 
 export interface GithubCallbackResult {
   installation_id: number;
+  grant: string;
   repositories: { full_name: string; default_branch: string; private: boolean }[];
 }

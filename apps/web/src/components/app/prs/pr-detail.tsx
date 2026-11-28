@@ -72,7 +72,16 @@ function Markdown({ source }: { source: string }) {
         "[&_hr]:my-5 [&_details]:my-3 [&_summary]:cursor-pointer [&_summary]:font-medium",
       )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeSanitize]}
+        components={{
+          input: ({ checked }) => (
+            <input type="checkbox" checked={!!checked} disabled readOnly aria-label={checked ? "Check passed" : "Check not passed"} />
+          ),
+          pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
+        }}
+      >
         {source}
       </ReactMarkdown>
     </div>

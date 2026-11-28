@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import delete
 
 from app.core.config import Settings, get_settings
-from app.core.security import hash_password
+from app.core.security import hash_password_async
 from app.db.models import (
     CloudAccount,
     CloudResource,
@@ -23,7 +23,7 @@ from app.db.models import (
 from app.db.session import tenant_session
 from app.db.system import list_org_refs
 from app.services.common import add_audit, now_utc
-from app.services.jobs import JobTracker, runner
+from app.services.jobs import SCAN_LOCK, JobTracker, runner
 
 DEMO_ORG_NAME = "Acme Cloud Corp (Demo)"
 DEMO_AWS_ACCOUNT_ID = "491325678104"
@@ -59,7 +59,7 @@ async def create_demo_workspace(settings: Settings | None = None) -> tuple[User,
         id=user_id,
         org_id=org_id,
         email=f"demo-{suffix}@demo.snipops.dev",
-        password_hash=hash_password(secrets.token_urlsafe(24)),
+        password_hash=await hash_password_async(secrets.token_urlsafe(24)),
         full_name="Demo Admin",
         role="admin",
     )
@@ -93,7 +93,7 @@ async def create_demo_workspace(settings: Settings | None = None) -> tuple[User,
             )
         )
         add_audit(s, org_id=org_id, actor_user_id=user_id, action="demo_session_created", target_id=str(org_id))
-    job_id = await runner.submit("scan", org_id, user_id, {})
+    job_id = await runner.submit("scan", org_id, user_id, {}, lock_key=SCAN_LOCK)
     return user, org, job_id
 
 

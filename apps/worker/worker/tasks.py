@@ -70,7 +70,7 @@ async def scheduled_scans() -> int:
     from app.db.models import CloudAccount
     from app.db.session import tenant_session
     from app.db.system import list_cloud_account_refs
-    from app.services.jobs import runner
+    from app.services.jobs import SCAN_LOCK, JobBusy, runner
     from sqlalchemy import select
 
     queued = 0
@@ -82,7 +82,10 @@ async def scheduled_scans() -> int:
                 )
             ).scalars().first()
         if live is not None:
-            await runner.submit("scan", org_id, None, {})
+            try:
+                await runner.submit("scan", org_id, None, {}, lock_key=SCAN_LOCK)
+            except JobBusy:
+                continue
             queued += 1
     return queued
 

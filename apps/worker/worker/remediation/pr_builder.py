@@ -97,13 +97,17 @@ def _telemetry_section(finding: EvaluatedFinding) -> str:
     ]
     for label, needles in (
         ("CPU (%)", ("cpu",)),
-        ("Memory (%)", ("mem",)),
+        ("Memory (%)", ("mem_used",)),
         ("Network", ("network", "bytes")),
         ("Connections", ("connection",)),
     ):
         stats = _find_stats(finding, *needles)
         cells = _stat_cells(stats, _human_bytes) if label == "Network" else _stat_cells(stats)
         rows.append(f"| {label} | " + " | ".join(cells) + " |")
+    # RDS publishes free memory in bytes, not a used percentage: it gets its own row and unit.
+    freeable = _find_stats(finding, "freeablememory")
+    if freeable is not None:
+        rows.append("| Freeable memory | " + " | ".join(_stat_cells(freeable, _human_bytes)) + " |")
     notes: list[str] = []
     a = c.analysis
     if a is not None:

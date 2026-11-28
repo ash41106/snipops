@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
+import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -17,6 +20,9 @@ VERSION = "1.0.0"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_JWT_SECRET = "dev-insecure-jwt-secret-change-me-please-0123456789"
 DEFAULT_ENCRYPTION_KEY = base64.b64encode(b"snipops-dev-only-master-key-0123").decode()
+# Values that are public (shipped in this repository) and therefore never usable as secrets.
+PUBLIC_JWT_SECRETS = {"", DEFAULT_JWT_SECRET, "change-me-to-a-long-random-secret-at-least-32-chars"}
+PUBLIC_ENCRYPTION_KEYS = {"", DEFAULT_ENCRYPTION_KEY}
 
 
 def _default_database_url() -> str:
@@ -43,11 +49,21 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     auth_rate_limit_per_minute: int = 20
     api_rate_limit_per_minute: int = 600
+    # Per e-mail address, so rotating client addresses does not allow unlimited password guesses.
+    auth_account_limit_per_15_min: int = 10
+    # Across all clients: caps anonymous creation of organizations and demo scans.
+    register_global_limit_per_minute: int = 60
+    demo_global_limit_per_minute: int = 30
+    max_request_body_bytes: int = 1_000_000
+    api_docs_enabled: bool = False
+    auto_pr_max_per_scan: int = 5
     aws_region: str = "us-east-1"
 
     github_app_id: str | None = None
     github_app_private_key: str | None = None
     github_webhook_secret: str | None = None
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
     snipops_aws_account_id: str = "123456789012"
     cfn_template_url: str = "https://snipops-public.s3.amazonaws.com/customer-iam-template.yaml"
     infra_dir: str = str(REPO_ROOT / "infra")
@@ -71,12 +87,56 @@ class Settings(BaseSettings):
         return key
 
 
+def _is_local_mode(settings: Settings) -> bool:
+    """Single-machine mode: SQLite, in-process tasks and plain HTTP."""
+    return settings.is_sqlite and settings.task_mode == "inline" and not settings.cookie_secure
+
+
+def _local_secrets(settings: Settings) -> dict[str, str]:
+    """Random secrets generated once and kept next to the local SQLite database."""
+    database = settings.database_url.split(":///", 1)[-1]
+    folder = Path(database).parent if database and database != ":memory:" else REPO_ROOT / ".snipops"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "local-secrets.json"
+    if not path.exists():
+        generated = {
+            "jwt_secret": secrets.token_urlsafe(48),
+            "encryption_key": base64.b64encode(os.urandom(32)).decode(),
+        }
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                json.dump(generated, handle)
+            path.chmod(0o600)
+        except FileExistsError:
+            pass  # another process created it first; read theirs
+    data: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+    return data
+
+
+def resolve_secrets(settings: Settings) -> Settings:
+    """Never run on a secret that is public: generate one locally, refuse to start otherwise."""
+    missing = [
+        name
+        for name, value, public in (
+            ("jwt_secret", settings.jwt_secret, PUBLIC_JWT_SECRETS),
+            ("encryption_key", settings.encryption_key, PUBLIC_ENCRYPTION_KEYS),
+        )
+        if value in public
+    ]
+    if not missing:
+        return settings
+    env_names = ", ".join(f"SNIPOPS_{name.upper()}" for name in missing)
+    if not _is_local_mode(settings):
+        raise RuntimeError(f"Set {env_names} to private random values before starting SnipOps")
+    stored = _local_secrets(settings)
+    for name in missing:
+        setattr(settings, name, stored[name])
+    logger.warning("%s not set; using random local secrets", env_names)
+    return settings
+
+
 @lru_cache
 def get_settings() -> Settings:
-    settings = Settings()
-    if settings.jwt_secret == DEFAULT_JWT_SECRET:
-        logger.warning("SNIPOPS_JWT_SECRET is the insecure development default; set it in production")
-    if settings.encryption_key == DEFAULT_ENCRYPTION_KEY:
-        logger.warning("SNIPOPS_ENCRYPTION_KEY is the insecure development default; set it in production")
+    settings = resolve_secrets(Settings())
     settings.master_key()
     return settings

@@ -24,6 +24,9 @@ x-app-env: &app-env
   SNIPOPS_GITHUB_APP_ID: ${SNIPOPS_GITHUB_APP_ID:-}
   SNIPOPS_GITHUB_APP_PRIVATE_KEY: ${SNIPOPS_GITHUB_APP_PRIVATE_KEY:-}
   SNIPOPS_GITHUB_WEBHOOK_SECRET: ${SNIPOPS_GITHUB_WEBHOOK_SECRET:-}
+  SNIPOPS_GITHUB_CLIENT_ID: ${SNIPOPS_GITHUB_CLIENT_ID:-}
+  SNIPOPS_GITHUB_CLIENT_SECRET: ${SNIPOPS_GITHUB_CLIENT_SECRET:-}
+  SNIPOPS_API_DOCS_ENABLED: ${SNIPOPS_API_DOCS_ENABLED:-false}
   SNIPOPS_LLM_MODEL: ${SNIPOPS_LLM_MODEL:-claude-sonnet-5-5}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   # Customer role assumption uses the platform's own credentials (instance/task role or env chain).
@@ -87,7 +90,10 @@ services:
     build: { context: ., dockerfile: apps/api/Dockerfile }
     <<: *hardening
     restart: unless-stopped
-    environment: *app-env
+    environment:
+      <<: *app-env
+      # Only the web server may state the client address (X-Forwarded-For).
+      FORWARDED_ALLOW_IPS: 172.31.250.10
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrations: { condition: service_completed_successfully }
@@ -140,9 +146,20 @@ services:
     restart: unless-stopped
     environment:
       SNIPOPS_API_ORIGIN: http://api:8000
+      SNIPOPS_TRUSTED_PROXY_HOPS: ${SNIPOPS_TRUSTED_PROXY_HOPS:-0}
+    networks:
+      default:
+        ipv4_address: 172.31.250.10
     ports: ["127.0.0.1:3000:3000"]
     depends_on:
       api: { condition: service_healthy }
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+          ip_range: 172.31.250.128/25  # dynamic addresses; the web service uses a fixed one below it
 
 volumes:
   pgdata:

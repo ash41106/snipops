@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import func, select
 
 from app.core.crypto import get_crypto
@@ -13,16 +13,21 @@ from app.core.errors import ApiError
 from app.db.models import AuditLog, User
 from app.deps import Ctx, admin, viewer
 from app.services.common import add_audit, get_or_create_policy, now_utc
+from app.services.notifications import is_slack_webhook
 from app.services.serializers import iso, policy_out
 
 router = APIRouter(tags=["settings"])
+
+TagKey = Annotated[str, StringConstraints(max_length=128)]
+TagValue = Annotated[str, StringConstraints(max_length=256)]
+
 
 class PolicyBody(BaseModel):
     min_monthly_savings_usd: float = Field(ge=0, le=1_000_000)
     min_safety_score_auto_pr: float = Field(ge=0, le=1)
     min_safety_score_manual_pr: float = Field(ge=0, le=1)
     auto_pr_enabled_types: list[str] = Field(default_factory=list, max_length=32)
-    protected_tags: dict[str, str] = Field(default_factory=dict)
+    protected_tags: dict[TagKey, TagValue] = Field(default_factory=dict, max_length=50)
     prod_requires_manual_approval: bool = True
     slack_webhook_url: str | None = Field(default=None, max_length=500)
     clear_slack_webhook: bool = False
@@ -32,8 +37,8 @@ class PolicyBody(BaseModel):
     def _https(cls, value: str | None) -> str | None:
         if value is None or value == "":
             return None
-        if not value.startswith("https://"):
-            raise ValueError("Slack webhook URL must use https://")
+        if not is_slack_webhook(value):
+            raise ValueError("Slack webhook URL must look like https://hooks.slack.com/services/...")
         return value
 
     @field_validator("auto_pr_enabled_types")
@@ -86,7 +91,7 @@ async def put_policy(body: PolicyBody, ctx: Ctx = admin) -> dict[str, Any]:
 @router.get("/audit-logs")
 async def audit_logs(
     limit: int = Query(50, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=1_000_000_000),
     action: str | None = None,
     ctx: Ctx = viewer,
 ) -> dict[str, Any]:

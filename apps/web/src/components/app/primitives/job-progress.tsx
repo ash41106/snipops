@@ -71,7 +71,7 @@ export function JobProgress({
                   <div className="mt-1 flex flex-wrap gap-1">
                     {chips.map((c, ci) => (
                       <span key={ci} className="rounded-md bg-foreground/5 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                        {c.k && <span className="mr-1 opacity-70">{c.k}</span>}
+                        {c.k && <span className="mr-1">{c.k}</span>}
                         <span className="text-foreground">{c.v}</span>
                       </span>
                     ))}

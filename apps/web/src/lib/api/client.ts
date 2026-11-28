@@ -174,9 +174,9 @@ export const api = {
     remove: (id: string) => apiFetch<void>(`/cloud-accounts/${id}`, { method: "DELETE" }),
   },
   git: {
-    githubCallback: (installation_id: number, setup_action?: string) =>
-      apiFetch<GithubCallbackResult>("/git-connections/github/callback", json({ installation_id, setup_action })),
-    create: (body: { installation_id: number; repo_full_name: string; default_branch?: string; root_dir?: string }) =>
+    githubCallback: (installation_id: number, code: string, setup_action?: string) =>
+      apiFetch<GithubCallbackResult>("/git-connections/github/callback", json({ installation_id, code, setup_action })),
+    create: (body: { installation_id: number; grant: string; repo_full_name: string; default_branch?: string; root_dir?: string }) =>
       apiFetch<GitConnection>("/git-connections", json(body)),
     list: () => apiFetch<ListResponse<GitConnection>>("/git-connections"),
   },
