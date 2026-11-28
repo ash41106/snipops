@@ -47,7 +47,8 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 ## 4. Next steps (ordered)
 
-1. Run `docker compose up` end to end.
+1. Run `docker compose up` end to end. (Fixed from code review, not yet run: workers now consume the `jobs` queue; demo repo cache moved to `/tmp`.)
+2. Real AWS + GitHub App trial. Note: demo orgs always use the simulated repo, so this needs a registered org with its own AWS account.
 3. Trial against a sandbox AWS account and a real GitHub App.
 4. Public hosted demo.
 
