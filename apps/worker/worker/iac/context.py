@@ -25,3 +25,6 @@ class IacContext:
     ast_index: AstIndex | None = None  # Tier 2 (HCL AST + tag index)
     llm: LLMClient | None = None  # Tier 3 (bounded Claude resolver); None => heuristic
     warnings: list[str] = field(default_factory=list)
+    # Ids of resources that detectors classified as dead (ZOMBIE_EC2). A count/for_each block is only
+    # removed as a whole when every sibling instance is in this set; otherwise the planner refuses.
+    dead_resource_ids: set[str] = field(default_factory=set)

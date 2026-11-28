@@ -243,9 +243,9 @@ class PatchPlanner:
             out.note = f"value lives in tfvars `{path}`"
             return out
         var = self.ast.find("variable", (name,), d)
-        if var is not None and var.attr("default") is not None:
-            default = var.attr("default")
-            expr = self.ast.object_item(default, rest) if rest else default.expr  # type: ignore[union-attr]
+        default = var.attr("default") if var is not None else None
+        if var is not None and default is not None:
+            expr = self.ast.object_item(default, rest) if rest else default.expr
             if expr is None:
                 return _fail(f"'{'.'.join(names)}' not found in the default of variable {name}.")
             ok, val = static_value(expr)
