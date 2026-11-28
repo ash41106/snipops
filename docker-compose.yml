@@ -102,7 +102,7 @@ services:
       - /app/var:size=64m,uid=10001,gid=10001
     restart: unless-stopped
     environment: *app-env
-    command: ["celery", "-A", "worker.celery_app", "worker", "-l", "info", "-Q", "celery", "--concurrency", "4"]
+    command: ["celery", "-A", "worker.celery_app", "worker", "-l", "info", "-Q", "jobs", "--concurrency", "4"]
     depends_on:
       migrations: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

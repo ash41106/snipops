@@ -80,4 +80,4 @@ USER 10001:10001
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD ["sh", "-c", "celery -A worker.celery_app inspect ping -d celery@$HOSTNAME --timeout 8 >/dev/null"]
 ENTRYPOINT ["tini", "--"]
-CMD ["celery", "-A", "worker.celery_app", "worker", "-l", "info", "-Q", "celery,beat", "--concurrency", "4"]
+CMD ["celery", "-A", "worker.celery_app", "worker", "-l", "info", "-Q", "jobs,beat", "--concurrency", "4"]

@@ -24,7 +24,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent
 SAMPLE_REPO = HERE / "sample-infra-repo"
-DEFAULT_CACHE = REPO_ROOT / ".cache" / "demo-git"
+# Containers have a read-only filesystem outside /tmp, so the location is overridable.
+DEFAULT_CACHE = Path(os.environ.get("SNIPOPS_DEMO_CACHE_DIR") or REPO_ROOT / ".cache" / "demo-git")
 BARE_NAME = "acme-infrastructure.git"
 HASH_FILE = "acme-infrastructure.hash"
 
