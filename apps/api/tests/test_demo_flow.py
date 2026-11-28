@@ -72,6 +72,7 @@ async def test_demo_flow_end_to_end(client: httpx.AsyncClient) -> None:
     assert findings["total"] > 0
     dash = (await client.get("/dashboard/summary", headers=h)).json()
     assert dash["resources_count"] > 0 and dash["identified_waste_monthly_usd"] > 0
+    assert dash["quick_wins"] and all(q["manual_pr_allowed"] for q in dash["quick_wins"])
 
     candidates = [
         f for f in findings["items"]

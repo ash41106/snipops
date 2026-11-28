@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -40,10 +41,18 @@ def _find_stats(finding: EvaluatedFinding, *needles: str) -> SeriesStats | None:
     return None
 
 
-def _stat_cells(s: SeriesStats | None) -> list[str]:
+def _human_bytes(value: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(value) < 1000:
+            return f"{value:.1f} {unit}"
+        value /= 1000
+    return f"{value:.1f} TB"
+
+
+def _stat_cells(s: SeriesStats | None, fmt: Callable[[float], str] = "{:.2f}".format) -> list[str]:
     if s is None:
         return ["n/a"] * 6
-    return [f"{x:.2f}" for x in (s.mean, s.p95, s.p99, s.p999, s.max)] + [f"{s.window_days:.0f}d"]
+    return [fmt(x) for x in (s.mean, s.p95, s.p99, s.p999, s.max)] + [f"{s.window_days:.0f}d"]
 
 
 def _title(finding: EvaluatedFinding, resource: DiscoveredResource) -> str:
@@ -92,7 +101,9 @@ def _telemetry_section(finding: EvaluatedFinding) -> str:
         ("Network", ("network", "bytes")),
         ("Connections", ("connection",)),
     ):
-        rows.append(f"| {label} | " + " | ".join(_stat_cells(_find_stats(finding, *needles))) + " |")
+        stats = _find_stats(finding, *needles)
+        cells = _stat_cells(stats, _human_bytes) if label == "Network" else _stat_cells(stats)
+        rows.append(f"| {label} | " + " | ".join(cells) + " |")
     notes: list[str] = []
     a = c.analysis
     if a is not None:

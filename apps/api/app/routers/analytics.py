@@ -69,7 +69,7 @@ async def dashboard_summary(ctx: Ctx = viewer) -> dict[str, Any]:
                 entry["count"] += 1
         if f.status == "pr_created":
             pending += f.monthly_savings_usd
-        if f.status == "open" and f.safety_score >= 0.85 and f.monthly_savings_usd > 0:
+        if f.status == "open" and f.manual_pr_allowed and f.safety_score >= 0.85 and f.monthly_savings_usd > 0:
             quick.append((f.monthly_savings_usd, finding_summary(f, r, acct, f.id in pr_finding_ids)))
     quick.sort(key=lambda t: t[0], reverse=True)
     total_spend = sum(float((a.spend_summary or {}).get("total_monthly_spend_usd", 0.0)) for a in accounts)
