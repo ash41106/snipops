@@ -9,9 +9,17 @@ from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from worker.providers.factory import build_cloud_provider
 
 from app.core.config import get_settings
-from app.db.models import CloudAccount, CloudResource, Organization, RemediationPR, SavingsLedger, WasteFinding
+from app.db.models import (
+    CloudAccount,
+    CloudResource,
+    Organization,
+    RemediationPR,
+    SavingsLedger,
+    WasteFinding,
+)
 from app.db.session import tenant_session
 from app.services.common import (
     MERGED_PR_STATES,
@@ -22,7 +30,6 @@ from app.services.common import (
     to_discovered,
 )
 from app.services.jobs import JobFailure, JobTracker
-from worker.providers.factory import build_cloud_provider
 
 logger = logging.getLogger(__name__)
 

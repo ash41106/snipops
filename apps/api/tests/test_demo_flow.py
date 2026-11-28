@@ -1,0 +1,133 @@
+"""End-to-end demo flow: demo-session -> scan -> findings -> remediate -> PR -> simulate-merge -> ledger."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+from typing import Any
+
+import httpx
+import pytest
+
+from app.services.jobs import runner
+
+ENGINE_MODULES = (
+    "worker.detectors",
+    "worker.iac",
+    "worker.safety",
+    "worker.discovery",
+    "worker.telemetry",
+    "worker.ml.changepoint",
+    "worker.providers.demo_sandbox",
+    "worker.providers.demo_vcs",
+)
+
+
+def _missing_engines() -> str | None:
+    for module in ENGINE_MODULES:
+        try:
+            importlib.import_module(module)
+        except Exception as exc:
+            return f"engine module {module} is not importable yet ({type(exc).__name__}: {exc})"
+    from worker.remediation.binaries import resolve_binary
+
+    if resolve_binary("hcl-patcher") is None:
+        return "hcl-patcher binary is not built (packages/hcl-patcher/bin)"
+    return None
+
+
+_SKIP_REASON = _missing_engines()
+pytestmark = pytest.mark.skipif(_SKIP_REASON is not None, reason=_SKIP_REASON or "")
+
+
+async def _wait_job(client: httpx.AsyncClient, headers: dict[str, str], job_id: str, timeout: float = 900) -> Any:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        job = (await client.get(f"/jobs/{job_id}", headers=headers)).json()
+        if job["status"] in {"completed", "failed"}:
+            return job
+        if loop.time() > deadline:
+            raise AssertionError(f"job {job_id} did not finish: {job}")
+        await asyncio.sleep(0.5)
+
+
+@pytest.mark.slow
+async def test_demo_flow_end_to_end(client: httpx.AsyncClient) -> None:
+    resp = await client.post("/auth/demo-session", json={})
+    assert resp.status_code == 200, resp.text
+    session = resp.json()
+    client.cookies.clear()
+    h = {"Authorization": f"Bearer {session['access_token']}"}
+    assert session["org"]["is_demo_mode"] is True
+
+    scan = await _wait_job(client, h, session["initial_scan_job_id"])
+    assert scan["status"] == "completed", scan
+    status = (await client.get(f"/scans/{scan['id']}/status", headers=h)).json()
+    assert [s["key"] for s in status["steps"]] == [
+        "scanning_aws", "running_ml", "mapping_iac", "calculating_blast_radius", "completed",
+    ]
+
+    findings = (await client.get("/findings?limit=500", headers=h)).json()
+    assert findings["total"] > 0
+    dash = (await client.get("/dashboard/summary", headers=h)).json()
+    assert dash["resources_count"] > 0 and dash["identified_waste_monthly_usd"] > 0
+
+    candidates = [
+        f for f in findings["items"]
+        if f["status"] == "open" and f["manual_pr_allowed"] and f["safety_score"] >= 0.85
+        and f["iac"]["mode"] == "terraform" and f["recommended_action"].get("automatable", True)
+    ]
+    candidates.sort(key=lambda f: f["finding_type"] != "gp2_to_gp3")
+    target: dict[str, Any] | None = None
+    for cand in candidates:
+        detail = (await client.get(f"/findings/{cand['id']}", headers=h)).json()
+        if detail["iac_mapping"].get("patch_plan"):
+            target = cand
+            break
+    assert target is not None, (
+        f"the demo scan produced no remediable finding with a Terraform patch plan "
+        f"({len(candidates)} terraform-mapped candidates)"
+    )
+    tele = (await client.get(f"/findings/{target['id']}/telemetry?resolution=1h", headers=h)).json()
+    assert tele["resource_id"] == target["resource"]["resource_id"]
+
+    rem = await client.post(f"/findings/{target['id']}/remediate", json={}, headers=h)
+    assert rem.status_code == 200, rem.text
+    job = await _wait_job(client, h, rem.json()["job_id"])
+    assert job["status"] == "completed", (
+        f"{target['finding_type']} on {target['resource']['resource_id']}: {job['error']}\n"
+        + "\n".join(
+            f"[{st['status']}] {st['name']} ({st['runner']}): {st.get('output', '')[:400]}"
+            for st in ((job["result"] or {}).get("validation") or {}).get("steps", [])
+        )
+    )
+    pr_id = job["result"]["pr_id"]
+
+    pr = (await client.get(f"/prs/{pr_id}", headers=h)).json()
+    assert pr["pr_state"] == "simulated_open"
+    assert pr["hcl_diff"] and pr["rollback_script"]
+    assert (await client.get(f"/findings/{target['id']}", headers=h)).json()["status"] == "pr_created"
+    again = await client.post(f"/findings/{target['id']}/remediate", json={}, headers=h)
+    assert again.status_code == 409
+
+    merged = await client.post(f"/prs/{pr_id}/simulate-merge", headers=h)
+    assert merged.status_code == 200, merged.text
+    body = merged.json()
+    assert body["pr"]["pr_state"] == "simulated_merged"
+    assert sorted(e["verification_window"] for e in body["ledger"]) == ["T+30d", "T+7d"]
+
+    summary = (await client.get("/ledger/summary", headers=h)).json()
+    assert summary["realized_verified_monthly_usd"] > 0
+    entries = (await client.get("/ledger/entries", headers=h)).json()
+    assert entries["total"] == 2
+    csv_export = await client.get("/ledger/export?format=csv", headers=h)
+    assert csv_export.headers["content-type"].startswith("text/csv")
+    assert len(csv_export.text.strip().splitlines()) == 3
+
+    reset = await client.post("/demo/reset", headers=h)
+    assert reset.status_code == 200
+    reset_job = await _wait_job(client, h, reset.json()["job_id"])
+    assert reset_job["status"] == "completed", reset_job
+    assert (await client.get("/prs", headers=h)).json()["total"] == 0
+    await runner.drain(timeout=60)

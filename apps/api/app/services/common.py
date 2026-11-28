@@ -8,6 +8,16 @@ from typing import Any
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from worker.domain import (
+    CandidateFinding,
+    DiscoveredResource,
+    Environment,
+    EvaluatedFinding,
+    IacMapping,
+    PolicyConfig,
+    ResourceType,
+    SafetyEvaluation,
+)
 
 from app.db.models import (
     AuditLog,
@@ -18,16 +28,6 @@ from app.db.models import (
     RemediationPR,
     User,
     WasteFinding,
-)
-from worker.domain import (
-    CandidateFinding,
-    DiscoveredResource,
-    Environment,
-    EvaluatedFinding,
-    IacMapping,
-    PolicyConfig,
-    ResourceType,
-    SafetyEvaluation,
 )
 
 PRESERVED_STATUSES = {"pr_created", "merged"}

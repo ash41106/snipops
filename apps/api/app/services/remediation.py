@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from worker.providers.factory import build_vcs_provider
 
 from app.core.config import get_settings
 from app.core.errors import ApiError, conflict, forbidden, not_found
@@ -16,7 +17,6 @@ from app.db.session import tenant_session
 from app.services.common import add_audit, finding_query, now_utc, to_discovered, to_evaluated
 from app.services.jobs import JobFailure, JobTracker
 from app.services.notifications import notify_slack
-from worker.providers.factory import build_vcs_provider
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,12 @@ async def authorize_remediation(
         raise conflict(
             "not_automatable",
             "This finding is advisory / runbook-only. Use the generated Verified Ops Runbook instead of a PR.",
+        )
+    mapping = finding.iac_mapping or {}
+    if mapping.get("mode") != "terraform" or not mapping.get("patch_plan"):
+        raise conflict(
+            "no_patch_plan",
+            "This resource has no Terraform patch plan (unmanaged / ClickOps); use the Verified Ops Runbook.",
         )
     if finding.safety_score < BLOCKING_SCORE:
         if role != "admin":

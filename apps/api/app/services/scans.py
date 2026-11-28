@@ -7,6 +7,9 @@ import uuid
 from typing import Any
 
 from sqlalchemy import delete, select
+from worker.domain import EvaluatedFinding, ScanConfig, ScanResult, ScanStep
+from worker.pipeline import run_scan
+from worker.providers.factory import build_cloud_provider, build_vcs_provider
 
 from app.core.config import get_settings
 from app.db.models import CloudAccount, CloudResource, GitConnection, RemediationPR, WasteFinding
@@ -20,9 +23,6 @@ from app.services.common import (
     policy_config,
 )
 from app.services.jobs import JobFailure, JobTracker
-from worker.domain import EvaluatedFinding, ScanConfig, ScanResult, ScanStep
-from worker.pipeline import run_scan
-from worker.providers.factory import build_cloud_provider, build_vcs_provider
 
 logger = logging.getLogger(__name__)
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 
@@ -67,6 +67,3 @@ viewer = Depends(require_role("viewer"))
 engineer = Depends(require_role("engineer"))
 admin = Depends(require_role("admin"))
 
-
-async def _unused() -> AsyncIterator[None]:  # pragma: no cover - keeps typing imports honest
-    yield None

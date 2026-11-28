@@ -11,11 +11,10 @@ from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from sqlalchemy import func, select
 
-from app.core.errors import ApiError
-from app.db.models import CloudAccount, Job, RemediationPR, WasteFinding
+from app.db.models import CloudAccount, CloudResource, Job, RemediationPR
 from app.deps import Ctx, viewer
 from app.services import ledger
-from app.services.common import OPEN_PR_STATES, add_audit, finding_query, get_org
+from app.services.common import add_audit, finding_query, get_org
 from app.services.serializers import finding_summary, job_out, ledger_entry, money
 
 router = APIRouter(tags=["analytics"])
@@ -35,20 +34,13 @@ LIVE_STATUSES = {"open", "blocked_safety", "pr_created"}
 @router.get("/dashboard/summary")
 async def dashboard_summary(ctx: Ctx = viewer) -> dict[str, Any]:
     async with ctx.tx() as s:
-        rows = (await finding_query(ctx.org_id)).all() if False else (await s.execute(finding_query(ctx.org_id))).all()
+        rows = (await s.execute(finding_query(ctx.org_id))).all()
         pr_finding_ids = set(
             (await s.execute(select(RemediationPR.finding_id).where(RemediationPR.org_id == ctx.org_id))).scalars().all()
         )
         accounts = list(
             (await s.execute(select(CloudAccount).where(CloudAccount.org_id == ctx.org_id))).scalars().all()
         )
-        resources_count = (
-            await s.execute(
-                select(func.count()).select_from(CloudAccount).where(CloudAccount.org_id == ctx.org_id)
-            )
-        ).scalar_one()
-        from app.db.models import CloudResource
-
         resources_count = (
             await s.execute(select(func.count(CloudResource.id)).where(CloudResource.org_id == ctx.org_id))
         ).scalar_one()
@@ -145,5 +137,3 @@ async def ledger_export(format: str = Query("csv", pattern="^(csv|json)$"), ctx:
         headers={"Content-Disposition": 'attachment; filename="snipops_ledger.csv"'},
     )
 
-
-__all__ = ["ApiError", "OPEN_PR_STATES", "WasteFinding", "router"]

@@ -68,6 +68,7 @@ async def create_demo_workspace(settings: Settings | None = None) -> tuple[User,
         await s.flush()
         s.add(user)
         s.add(OrgPolicy(org_id=org_id))
+        await s.flush()
         s.add(
             CloudAccount(
                 org_id=org_id,

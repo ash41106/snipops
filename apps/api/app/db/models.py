@@ -68,7 +68,7 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value
 
 
-def Money(precision: int = 12, scale: int = 2) -> Numeric[float]:  # noqa: N802
+def Money(precision: int = 12, scale: int = 2) -> Numeric[float]:
     return Numeric(precision, scale, asdecimal=False)
 
 

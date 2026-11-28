@@ -7,7 +7,6 @@ Revises:
 from __future__ import annotations
 
 from alembic import op
-
 from app.db.models import TENANT_TABLES, Base
 
 revision = "0001"

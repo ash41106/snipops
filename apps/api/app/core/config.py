@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     run_migrations_on_startup: bool = True
     rate_limit_enabled: bool = True
     auth_rate_limit_per_minute: int = 20
+    api_rate_limit_per_minute: int = 600
+    aws_region: str = "us-east-1"
 
     github_app_id: str | None = None
     github_app_private_key: str | None = None

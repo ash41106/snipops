@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Response
@@ -75,6 +74,7 @@ async def register(body: RegisterBody, response: Response, settings: Settings = 
             await s.flush()
             s.add(user)
             s.add(OrgPolicy(org_id=org.id))
+            await s.flush()
             add_audit(s, org_id=org.id, actor_user_id=user.id, action="user_registered", target_id=str(user.id))
     except IntegrityError as exc:
         raise ApiError(409, "email_taken", "An account with this email already exists") from exc
@@ -123,10 +123,7 @@ async def demo_reset(ctx: Ctx = admin) -> dict[str, Any]:
         org = await get_org(s, ctx.org_id)
         if not org.is_demo_mode:
             raise forbidden("Only demo organizations can be reset")
-        org.demo_expires_at = org.demo_expires_at  # touch: keep expiry unchanged
         add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="demo_reset_requested")
     job_id = await runner.submit("demo_reset", ctx.org_id, ctx.user_id, {})
     return {"job_id": str(job_id)}
 
-
-__all__ = ["datetime", "router"]

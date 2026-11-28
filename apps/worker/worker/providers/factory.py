@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import inspect
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from worker.providers.base import ICloudProvider, IVCSProvider
@@ -56,12 +57,28 @@ def build_vcs_provider(git_connection: Any, settings: Any) -> IVCSProvider:
         from worker.providers.demo_vcs import DemoVCSProvider
 
         return DemoVCSProvider()
+    return build_github_app_provider(settings, git_connection.installation_id)
+
+
+def load_github_private_key(value: str | None) -> str | None:
+    """``SNIPOPS_GITHUB_APP_PRIVATE_KEY`` is either the PEM itself or a path to a PEM file."""
+    if not value:
+        return None
+    text = value.strip()
+    if "-----BEGIN" in text:
+        return text.replace("\\n", "\n")
+    path = Path(text).expanduser()
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
+    raise ValueError("GitHub App private key is neither a PEM string nor a readable file path")
+
+
+def build_github_app_provider(settings: Any, installation_id: int | str) -> IVCSProvider:
+    """Live GitHub App provider; raises ``ValueError`` when the app is not configured."""
     from worker.providers.github_live import GitHubAppVCSProvider
 
-    return call_with_supported_kwargs(
-        GitHubAppVCSProvider,
-        installation_id=git_connection.installation_id,
-        app_id=getattr(settings, "github_app_id", None),
-        private_key=getattr(settings, "github_app_private_key", None),
-        settings=settings,
-    )
+    app_id = getattr(settings, "github_app_id", None)
+    key = load_github_private_key(getattr(settings, "github_app_private_key", None))
+    if not app_id or not key:
+        raise ValueError("GitHub App is not configured (SNIPOPS_GITHUB_APP_ID / SNIPOPS_GITHUB_APP_PRIVATE_KEY)")
+    return GitHubAppVCSProvider(app_id=app_id, private_key_pem=key, installation_id=installation_id)

@@ -18,6 +18,8 @@ from typing import Any
 from worker.domain import (
     DiscoveredResource,
     EvaluatedFinding,
+    FindingStatus,
+    FindingType,
     MetricSeries,
     ProgressCallback,
     ResourceMetricsSummary,
@@ -92,6 +94,26 @@ def build_metrics_summary(
         changepoints=analysis.changepoints if analysis else None,
         timeseries_preview={name: downsample_6h(s) for name, s in series.items() if s.values},
     )
+
+
+INEFFECTIVE_STATUSES = {FindingStatus.BLOCKED_SAFETY, FindingStatus.IGNORED_BY_POLICY}
+
+
+def apply_supersede(findings: list[EvaluatedFinding]) -> list[EvaluatedFinding]:
+    """Drop a superseded finding only when the superseding finding can actually go ahead.
+
+    E.g. gp2->gp3 on a volume whose instance has a teardown finding is moot - unless that teardown
+    is blocked by the safety gate or ignored by policy, in which case the gp2->gp3 finding stays.
+    """
+    by_key = {f.candidate.key: f for f in findings}
+    kept: list[EvaluatedFinding] = []
+    for f in findings:
+        sup = f.candidate.superseded_by
+        winner = by_key.get(sup) if sup else None
+        if winner is not None and winner.safety.status not in INEFFECTIVE_STATUSES:
+            continue
+        kept.append(f)
+    return kept
 
 
 async def run_scan(
@@ -214,7 +236,7 @@ async def _run_scan(
         policy=config.policy,
         cloudtrail=cloudtrail,
     )
-    candidates = [c for c in await run_all_detectors(ctx) if not c.superseded_by]
+    candidates = list(await run_all_detectors(ctx))
     await _emit(progress, "running_ml", "completed", {"candidates": len(candidates)})
 
     # ---- 3 + 4. IaC mapping and blast radius in an ephemeral workspace -------------------------
@@ -226,6 +248,10 @@ async def _run_scan(
     try:
         await _emit(progress, "mapping_iac", "running", {})
         iac_ctx = await build_iac_context(cloud=cloud, vcs=vcs, config=config, workspace_dir=workspace)
+        # Dead instances get a whole-block removal patch instead of an attribute change.
+        iac_ctx.dead_resource_ids = {
+            c.resource_id for c in candidates if c.finding_type is FindingType.ZOMBIE_EC2
+        }
         msem = asyncio.Semaphore(MAPPING_CONCURRENCY)
         mappings: dict[str, Any] = {}
 
@@ -266,7 +292,7 @@ async def _run_scan(
                     warnings.append(f"safety evaluation failed for {cand.key}: {exc}")
 
         await asyncio.gather(*(_evaluate(c) for c in candidates))
-        findings = [evaluated[c.key] for c in candidates if c.key in evaluated]
+        findings = apply_supersede([evaluated[c.key] for c in candidates if c.key in evaluated])
         await _emit(progress, "calculating_blast_radius", "completed", {"findings": len(findings)})
     finally:
         shutil.rmtree(workspace, ignore_errors=True)

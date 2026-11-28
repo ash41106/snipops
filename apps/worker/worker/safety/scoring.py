@@ -15,7 +15,8 @@ check                           weight  applies to
                                         active (blocking)
 ``env_prod``                    -0.08   environment prod (tag or IaC path)
 ``missing_memory_metric``       -0.10   EC2/RDS rightsizing without memory telemetry
-``short_observation_window``    -0.20   telemetry window < 30 days
+``short_observation_window``    -0.20   telemetry window < 30 days (not for ``gp2_to_gp3`` or
+                                        ``stale_snapshot``: configuration-based findings)
 ``tier3_llm_mapping``           -0.05   IaC location resolved by the Tier-3 LLM resolver
 ``intent_guardrail``            -0.20   intent MEDIUM; -0.60 for HIGH (blocking). Not deducted
                                         for ``gp2_to_gp3`` (reported only)
@@ -72,6 +73,10 @@ class ScoreResult:
     @property
     def blocking_items(self) -> tuple[SafetyBreakdownItem, ...]:
         return tuple(item for item in self.items if item.blocking)
+
+
+# Findings decided from configuration alone: there is no utilization window to be short.
+NO_TELEMETRY_TYPES = frozenset({FindingType.GP2_TO_GP3, FindingType.STALE_SNAPSHOT})
 
 
 def _item(check: str, milli: int, detail: str, *, blocking: bool = False) -> SafetyBreakdownItem:
@@ -225,7 +230,9 @@ def compute_safety_score(inputs: PolicyInputs) -> ScoreResult:
             )
         else:
             items.append(_item("missing_memory_metric", 0, "Memory telemetry available."))
-    if inputs.observation_window_days < MIN_OBSERVATION_DAYS:
+    if inputs.finding_type in NO_TELEMETRY_TYPES:
+        items.append(_item("short_observation_window", 0, "Decision does not rely on utilization telemetry."))
+    elif inputs.observation_window_days < MIN_OBSERVATION_DAYS:
         items.append(
             _item(
                 "short_observation_window",

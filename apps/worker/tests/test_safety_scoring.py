@@ -377,3 +377,10 @@ async def test_missing_file_is_reported_not_raised() -> None:
         llm=None,
     )
     assert any(f.source == "repository_file" for f in escape.failures)
+
+
+@pytest.mark.parametrize("finding_type", [FindingType.GP2_TO_GP3, FindingType.STALE_SNAPSHOT])
+def test_configuration_findings_ignore_observation_window(finding_type: FindingType) -> None:
+    result = compute_safety_score(replace(BASE, finding_type=finding_type, observation_window_days=0.0))
+    window = next(i for i in result.items if i.check == "short_observation_window")
+    assert window.impact == 0
