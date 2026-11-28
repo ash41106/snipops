@@ -69,9 +69,8 @@ Read and obey these five architectural laws across every file generated:
 
 ```text
 finops-agent/
-├── SPEC.md                               # This specification
+├── docs/                                 # SPEC.md (this file), CONTRACTS.md, PROGRESS.md
 ├── docker-compose.yml                    # Full local stack (Postgres, Redis, API, Worker, Beat, Web)
-├── Makefile                              # Standard dev, test, migrate, and build commands
 ├── apps/
 │   ├── web/                              # Next.js 15 App Router frontend
 │   │   ├── src/app/                      # Routes: dashboard, findings, prs, ledger, onboarding, settings

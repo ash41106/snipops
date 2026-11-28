@@ -62,7 +62,7 @@ function Form({ mode }: { mode: Mode }) {
       setFormError(
         err instanceof ApiError && err.status < 502 && err.status !== 0
           ? err.message
-          : "Couldn't reach the SnipOps API. Start the API with scripts/dev.ps1, then try again.",
+          : "Couldn't reach the SnipOps API. Start the API with run.bat (or scripts/dev.sh), then try again.",
       );
       setBusy(false);
     }

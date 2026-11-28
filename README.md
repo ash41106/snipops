@@ -138,8 +138,8 @@ customer roles, and optionally `ANTHROPIC_API_KEY`. `docker-compose.yml` runs th
 ## Project status
 
 Tested end to end in local demo mode and on the Docker Compose stack (Postgres, Redis, Celery). Not yet
-exercised against a real AWS account or a real GitHub App. See [PROGRESS.md](PROGRESS.md) for what is verified and what is left, and
-[SPEC.md](SPEC.md) for the product specification.
+exercised against a real AWS account or a real GitHub App. See [docs/PROGRESS.md](docs/PROGRESS.md) for what is verified and what is left, and
+[docs/SPEC.md](docs/SPEC.md) for the product specification.
 
 ## License
 

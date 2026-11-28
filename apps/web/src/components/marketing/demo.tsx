@@ -14,7 +14,7 @@ interface DemoCtx {
 const Ctx = createContext<DemoCtx>({ status: "idle", error: null, launch: async () => {} });
 export const useDemo = () => useContext(Ctx);
 
-const API_DOWN = "Couldn't reach the SnipOps API. Start the API with scripts/dev.ps1, then try again.";
+const API_DOWN = "Couldn't reach the SnipOps API. Start the API with run.bat (or scripts/dev.sh), then try again.";
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -31,7 +31,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       setError(
         e instanceof ApiError && e.status < 502 && e.status !== 0
-          ? `${e.message} (${e.code}). Start the API with scripts/dev.ps1 if it is not running.`
+          ? `${e.message} (${e.code}). Start the API with run.bat (or scripts/dev.sh) if it is not running.`
           : API_DOWN,
       );
       setStatus("error");

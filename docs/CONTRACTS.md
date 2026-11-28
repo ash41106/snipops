@@ -61,7 +61,7 @@ also accepted), `LLM_MODEL`, `CORS_ORIGINS`, `PUBLIC_WEB_URL`.
 | IaC mapping + LLM client | `worker/iac/**`, `worker/llm/**` | IaC engineer |
 | Safety gate | `worker/safety/**` | Safety engineer |
 | Remediation + GitHub provider + ledger engine | `worker/remediation/**`, `worker/providers/github_live.py`, `worker/ledger/**` | Remediation engineer |
-| AWS live provider + infra + Docker + CI | `worker/providers/aws_live.py`, `infra/**`, `docker-compose.yml`, `**/Dockerfile`, `.github/workflows/**`, `Makefile`, `scripts/**` | Cloud/DevOps engineer |
+| AWS live provider + infra + Docker + CI | `worker/providers/aws_live.py`, `infra/**`, `docker-compose.yml`, `**/Dockerfile`, `.github/workflows/**`, `scripts/**` | Cloud/DevOps engineer |
 | API, DB, auth, services, Celery wiring, pipeline orchestrator | `apps/api/**`, `worker/celery_app.py`, `worker/tasks.py`, `worker/pipeline.py`, `worker/providers/factory.py` | Backend engineer |
 | Web app | `apps/web/**` | Frontend engineers |
 
