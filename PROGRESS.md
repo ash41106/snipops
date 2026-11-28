@@ -15,7 +15,7 @@
 | Live AWS provider, IAM templates | ⚠️ stub-tested only | never run against a real AWS account |
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
 | Docker images | ✅ build in GitHub Actions | `docker compose up` itself still unverified |
-| CI workflow | ✅ green on GitHub (run #7, commit f2a8903) | Ruff, pytest, Go, web build, Terraform and cfn-lint on Linux |
+| CI workflow | ✅ green on GitHub (run #9, commit 533508c, incl. PostgreSQL step) | Ruff, pytest, Go, web build, Terraform and cfn-lint on Linux |
 | Postgres row-level security | ✅ verified on PostgreSQL 16 | 8 isolation tests + the whole API suite run as the restricted `snipops_app` role |
 
 Legend: ✅ done & verified · ⚠️ needs attention
