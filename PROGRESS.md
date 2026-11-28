@@ -1,7 +1,7 @@
 # SnipOps — Progress & Handover
 
 > Living document: what is built, what is verified, what is left, and how to pick the work up.
-> Last updated: 2026-11-28 (sprint 1, in progress).
+> Last updated: 2026-11-28 (sprint 2: six parallel work streams running; nothing from them is verified or committed yet).
 
 ## 1. Where things stand
 
@@ -14,17 +14,29 @@
 | Pricing catalog | `apps/worker/worker/pricing/` | ✅ done, 19 tests | Dated On-Demand snapshot (120 EC2 types, 54 RDS classes, EBS/NAT/IPv4) + live refresh hook. |
 | Go `hcl-patcher` | `packages/hcl-patcher/` | 🚧 in progress | Comment-preserving `hclwrite` CLI: update/add/remove, inspect, fmt, validate, refs, JSON batch mode. |
 | Demo world | `demo-data/`, `providers/demo_*.py` | 🚧 in progress | Acme Cloud Corp: 42 resources, 90-day hourly telemetry, real Terraform repo, tfstate bucket, scripted git history. |
-| Discovery, telemetry, ML, detectors | `apps/worker/worker/{discovery,telemetry}.py`, `ml/`, `detectors/` | 🚧 in progress | STL/MSTL + FFT, PELT, constrained optimizer, six detectors. |
-| IaC mapping + LLM + safety gate | `apps/worker/worker/{iac,llm,safety}/` | 🚧 in progress | Tier 1/2/3 + ClickOps runbooks, blast radius graph, intent guardrail, policy engine. |
+| Discovery, telemetry, ML, detectors | `apps/worker/worker/{discovery,telemetry}.py`, `ml/`, `detectors/` | 🚧 in progress | Discovery, STL/FFT, PELT, optimizer, EBS + EC2 detectors committed. Now: RDS, NAT, EIP/snapshot detectors and `run_all_detectors`. |
+| IaC mapping + LLM + safety gate | `apps/worker/worker/{iac,llm,safety}/` | 🚧 in progress | Parsers, blast radius, LLM client committed. Now: `map_finding` waterfall, runbooks, `evaluate_finding`, intent guardrail, policy engine. |
 | Remediation, GitHub App, ledger | `apps/worker/worker/{remediation,ledger}/`, `providers/github_live.py` | 🚧 in progress | Patch runner, sandboxed validation, rollback generator, PR builder, Cost Explorer verifier. |
-| API | `apps/api/` | 🚧 in progress | FastAPI, SQLAlchemy 2 async, Alembic + Postgres RLS, JWT/RBAC, jobs, demo sessions. |
+| API | `apps/api/` | 🚧 in progress | Core, DB, auth, services committed. `main.py`, remaining routers and tests are being written. |
 | Web: landing + auth | `apps/web/src/app/(marketing)`, `(auth)` | 🚧 in progress | Porcelain/iridescent design from the client reference, WebGL ribbon. |
 | Web: product core | `apps/web/src/app/(app)/{dashboard,findings}` | 🚧 in progress | Shell, ⌘K, live scan overlay, dashboard, findings explorer, workbench. |
-| Web: PRs, ledger, onboarding, settings | `apps/web/src/app/(app)/{prs,ledger,onboarding,settings}` | ⏳ queued | |
-| AWS live provider, infra, Docker, CI | `providers/aws_live.py`, `infra/`, `docker-compose.yml`, `.github/` | ⏳ queued | |
+| Web: PRs, ledger, onboarding, settings | `apps/web/src/app/(app)/{prs,ledger,onboarding,settings}` | 🚧 in progress | Pages being written; build/type check not yet verified. |
+| AWS live provider, infra, Docker, CI | `providers/aws_live.py`, `infra/`, `docker-compose.yml`, `.github/` | 🚧 in progress | Onboarding templates, compose, Dockerfiles and CI files appearing; unverified. |
 | README + media | `README.md`, `docs/media/` | 🚧 banner done | Screenshots/GIF captured from the running app at the end. |
 
 Legend: ✅ done & verified · 🚧 being built · ⏳ queued · ⚠️ needs attention
+
+## 1a. Run it locally (Windows)
+
+| Command | What it does |
+|---|---|
+| `run.bat` | Installs anything missing, builds `hcl-patcher`, starts API (:8000) and web (:3000), opens the browser |
+| `run.bat setup` | Install and build only |
+| `run.bat check` | Report what is installed, change nothing (verified on this machine) |
+| `run.bat test` | pytest (worker + API), `go test`, web type check |
+
+Local mode uses SQLite and in-process tasks. Starting the full app is **not yet verified**; it depends on
+the in-progress work above.
 
 ## 2. How the work is organised
 
@@ -42,10 +54,11 @@ Legend: ✅ done & verified · 🚧 being built · ⏳ queued · ⚠️ needs at
 
 ## 4. Next steps (ordered)
 
-1. Land the engine modules, then wire `worker/pipeline.py` end-to-end on the demo providers.
-2. API demo flow: demo-session → scan → findings → remediate → simulated PR → simulate merge → ledger.
-3. Frontend integration against the live API; Playwright screenshots + demo GIF for the README.
-4. Infra: CloudFormation/Terraform onboarding templates, hardened tf-validator image, compose, CI.
+1. Review and test each of the six work streams, then commit per stream.
+2. Wire `worker/pipeline.py` end to end: demo-session → scan → findings → remediate → simulated PR → simulate merge → ledger.
+3. `run.bat test` green, then `run.bat` smoke test in a browser.
+4. Playwright screenshots + demo GIF, then `README.md` (none exists yet).
+5. Confirm CI passes on GitHub.
 
 ## 5. Open decisions for the owner
 
