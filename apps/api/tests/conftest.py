@@ -1,7 +1,13 @@
-"""API test harness: a throwaway SQLite database, inline task mode, httpx ASGI client."""
+"""API test harness: inline task mode and an httpx ASGI client.
+
+The database is a throwaway SQLite file by default. With ``SNIPOPS_TEST_POSTGRES_URL`` (an owner /
+superuser URL of a disposable database, whose ``public`` schema is WIPED) the same suite runs on
+PostgreSQL as the restricted ``snipops_app`` role, so row-level security is enforced as in production.
+"""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 import uuid
@@ -10,9 +16,39 @@ from pathlib import Path
 from typing import Any
 
 _DB_DIR = Path(tempfile.mkdtemp(prefix="snipops-api-tests-"))
+OWNER_URL = os.environ.get("SNIPOPS_TEST_POSTGRES_URL")
+APP_ROLE, APP_PASSWORD = "snipops_app", "snipops_app_test"
+
+
+def _database_url() -> str:
+    if not OWNER_URL:
+        return "sqlite+aiosqlite:///" + (_DB_DIR / "test.db").as_posix()
+    from sqlalchemy.engine import make_url
+
+    url = make_url(OWNER_URL).set(username=APP_ROLE, password=APP_PASSWORD)
+    return url.render_as_string(hide_password=False)
+
+
+async def _reset_postgres(owner_url: str) -> None:
+    """Empty schema plus the runtime role, mirroring ``infra/postgres/initdb/10-app-role.sh``."""
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    engine = create_async_engine(owner_url)
+    async with engine.begin() as conn:
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
+        await conn.execute(text("GRANT USAGE ON SCHEMA public TO PUBLIC"))  # PostgreSQL default
+        exists = await conn.scalar(text(f"SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}'"))
+        verb = "ALTER" if exists else "CREATE"
+        await conn.execute(
+            text(f"{verb} ROLE {APP_ROLE} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{APP_PASSWORD}'")
+        )
+    await engine.dispose()
+
 os.environ.update(
     {
-        "SNIPOPS_DATABASE_URL": "sqlite+aiosqlite:///" + (_DB_DIR / "test.db").as_posix(),
+        "SNIPOPS_DATABASE_URL": _database_url(),
         "SNIPOPS_TASK_MODE": "inline",
         "SNIPOPS_RATE_LIMIT_ENABLED": "false",
         "SNIPOPS_RUN_MIGRATIONS_ON_STARTUP": "false",
@@ -35,7 +71,9 @@ from app.db.session import close_db  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.services.jobs import runner  # noqa: E402
 
-upgrade_sync(get_settings().database_url)
+if OWNER_URL:
+    asyncio.run(_reset_postgres(OWNER_URL))
+upgrade_sync(OWNER_URL or get_settings().database_url)
 
 
 @pytest.fixture

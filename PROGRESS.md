@@ -16,7 +16,7 @@
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
 | Docker images | ✅ build in GitHub Actions | `docker compose up` itself still unverified |
 | CI workflow | ✅ green on GitHub (run #7, commit f2a8903) | Ruff, pytest, Go, web build, Terraform and cfn-lint on Linux |
-| Postgres row-level security | ⚠️ untested | no Postgres test exists yet, and Postgres is not available locally |
+| Postgres row-level security | ✅ verified on PostgreSQL 16 | 8 isolation tests + the whole API suite run as the restricted `snipops_app` role |
 
 Legend: ✅ done & verified · ⚠️ needs attention
 
@@ -43,18 +43,16 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 * Python venv: `.venv` (Python 3.12). Editable installs: `apps/worker` (`worker`), `apps/api` (`app`).
 * Portable toolchains (gitignored): `.tools/go` (Go 1.27.4), `.tools/terraform` (1.17.2), `.tools/tflint` (0.66).
-* No Docker / Postgres / Redis / gh CLI locally.
+* No Docker / Redis / gh CLI. For Postgres tests: portable server from the `pgserver` wheel in `.cache/pg` (port 5499), then set `SNIPOPS_TEST_POSTGRES_URL` (its `public` schema is wiped).
 
 ## 4. Next steps (ordered)
 
-1. Add a Postgres row-level security test (CI already starts a Postgres service).
-2. `docker compose up` on a machine with Docker.
+1. Run `docker compose up` end to end.
 3. Trial against a sandbox AWS account and a real GitHub App.
 4. Public hosted demo.
 
 ## 4a. Known issues / follow-ups
 
-* Telemetry chart badges show raw byte values for network metrics (e.g. `P50 172298425.99`).
 * First demo scan takes about 20 s.
 * The dev web server warns that `next start` and `output: standalone` do not match (screenshots only).
 * Detector thresholds follow `SPEC.md` (idle NAT 14 d, idle RDS 21 d). The min-savings filter also keeps EIPs

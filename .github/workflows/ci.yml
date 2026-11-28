@@ -36,7 +36,6 @@ jobs:
           --health-cmd "pg_isready -U snipops -d snipops_test"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
-      SNIPOPS_TEST_POSTGRES_URL: postgresql+asyncpg://snipops:snipops@localhost:5432/snipops_test
       SNIPOPS_TASK_MODE: inline
       SNIPOPS_HCL_PATCHER_BIN: ${{ github.workspace }}/packages/hcl-patcher/bin/hcl-patcher
     steps:
@@ -67,7 +66,12 @@ jobs:
         run: ruff check apps/worker apps/api infra/tf-validator
       - name: Worker tests
         run: pytest apps/worker/tests -q -m "not docker and not llm"
-      - name: API tests (incl. PostgreSQL RLS)
+      - name: API tests (SQLite)
+        run: pytest apps/api/tests -q -m "not docker and not llm"
+      - name: API tests (PostgreSQL with row-level security)
+        env:
+          # Disposable database: the test harness wipes its public schema.
+          SNIPOPS_TEST_POSTGRES_URL: postgresql+asyncpg://snipops:snipops@localhost:5432/snipops_test
         run: pytest apps/api/tests -q -m "not docker and not llm"
 
   go:

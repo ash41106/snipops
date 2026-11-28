@@ -5,7 +5,7 @@ import { Area, AreaChart, Brush, CartesianGrid, ReferenceLine, ResponsiveContain
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, GlassPanel, PanelHeader, Pill, WorkloadBadge } from "@/components/app/primitives";
 import type { FindingDetail, SeriesStats, TelemetryResponse, TelemetrySeries } from "@/lib/api/types";
-import { metricLabel, relTime, shortDate, usd } from "@/lib/format";
+import { metricLabel, metricValue, relTime, shortDate, usd } from "@/lib/format";
 import { useTelemetry } from "@/lib/queries";
 
 const SERIES_COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-5)", "var(--chart-4)"];
@@ -38,12 +38,12 @@ function MetricChart({
     <GlassPanel className="overflow-hidden">
       <PanelHeader
         title={metricLabel(series.metric)}
-        description={`${series.unit} · ${data.length.toLocaleString("en-US")} points`}
+        description={`${/bytes/i.test(series.unit) ? "bytes per period" : series.unit} · ${data.length.toLocaleString("en-US")} points`}
         actions={
           <div className="flex flex-wrap justify-end gap-1">
             {refs.map((r) => (
               <Pill key={r.label} tone={/target|ceiling|new/i.test(r.label) ? "good" : "warn"} mono>
-                {r.label} {num(r.value)}
+                {r.label} {metricValue(r.value, series.unit)}
               </Pill>
             ))}
           </div>
@@ -71,14 +71,14 @@ function MetricChart({
               tickLine={false}
               minTickGap={48}
             />
-            <YAxis domain={[0, peak * 1.12]} width={44} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(v < 10 ? 1 : 0))} />
+            <YAxis domain={[0, peak * 1.12]} width={/bytes/i.test(series.unit) ? 60 : 44} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v: number) => (/bytes/i.test(series.unit) ? metricValue(v, series.unit) : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(v < 10 ? 1 : 0))} />
             <Tooltip
               content={({ active, payload }) =>
                 active && payload?.length ? (
                   <div className="glass glass-strong rounded-lg px-3 py-2 text-xs shadow-lg">
                     <p className="text-muted-foreground">{new Date(payload[0].payload.t).toLocaleString()}</p>
                     <p className="font-mono font-medium tabular-nums">
-                      {num(payload[0].payload.v)} {series.unit}
+                      {metricValue(payload[0].payload.v, series.unit)}{/bytes/i.test(series.unit) ? "" : ` ${series.unit}`}
                     </p>
                   </div>
                 ) : null
@@ -115,7 +115,7 @@ function MetricChart({
   );
 }
 
-function StatsTable({ stats }: { stats: Record<string, SeriesStats> }) {
+function StatsTable({ stats, units }: { stats: Record<string, SeriesStats>; units: Record<string, string> }) {
   const rows = Object.values(stats);
   return (
     <GlassPanel className="overflow-hidden">
@@ -137,7 +137,7 @@ function StatsTable({ stats }: { stats: Record<string, SeriesStats> }) {
                 <td className="px-3 py-2 pl-5 font-sans text-[13px] font-medium">{metricLabel(s.metric)}</td>
                 {[s.mean, s.p50, s.p95, s.p99, s.p999, s.max].map((v, i) => (
                   <td key={i} className={`px-3 py-2 text-right ${i === 4 ? "font-semibold text-coral" : ""}`}>
-                    {num(v)}
+                    {metricValue(v, units[s.metric] ?? (/network|bytes/i.test(s.metric) ? "bytes" : ""))}
                   </td>
                 ))}
                 <td className="px-3 py-2 text-right">{num(s.daily_seasonal_strength)}</td>
@@ -324,7 +324,7 @@ export function TelemetryTab({ finding }: { finding: FindingDetail }) {
         </div>
       </GlassPanel>
 
-      <StatsTable stats={tele.stats} />
+      <StatsTable stats={tele.stats} units={Object.fromEntries(tele.series.map((x) => [x.metric, x.unit]))} />
 
       <div className="grid gap-4 xl:grid-cols-2">
         <ClassifierCard finding={finding} tele={tele} />

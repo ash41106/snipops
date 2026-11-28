@@ -90,6 +90,7 @@ def upgrade() -> None:
             f"""
             DO $$ BEGIN
               IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{SYSTEM_ROLE}') THEN
+                EXECUTE 'GRANT USAGE ON SCHEMA public TO {SYSTEM_ROLE}';
                 EXECUTE 'GRANT SELECT ON users, remediation_prs, organizations, cloud_accounts TO {SYSTEM_ROLE}';
                 EXECUTE 'ALTER FUNCTION {signature} OWNER TO {SYSTEM_ROLE}';
               END IF;

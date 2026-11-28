@@ -97,3 +97,17 @@ export const metricLabel = (m: string): string => {
   };
   return map[m.toLowerCase()] ?? m.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 };
+
+/** A metric value with its unit's scale applied: byte counts become KB / MB / GB. */
+export const metricValue = (v: number | null | undefined, unit = "", digits = 2): string => {
+  if (v === null || v === undefined) return "—";
+  if (!/bytes/i.test(unit)) return v.toFixed(digits);
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let n = v;
+  let i = 0;
+  while (Math.abs(n) >= 1000 && i < units.length - 1) {
+    n /= 1000;
+    i += 1;
+  }
+  return `${n.toFixed(i === 0 || Math.abs(n) >= 100 ? 0 : 1)} ${units[i]}`;
+};
