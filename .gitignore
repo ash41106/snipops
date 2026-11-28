@@ -50,5 +50,5 @@ Thumbs.db
 .idea/
 *.swp
 
-# Claude Code local settings
-.claude/settings.local.json
+# Claude Code local files (settings, skills)
+.claude/
