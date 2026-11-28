@@ -556,6 +556,8 @@ class TargetGroupDependency(_Model):
     health_check_enabled: bool = True
     target_health: str = "healthy"  # healthy | unhealthy | unused | draining | initial
     request_count_30d: int = 0
+    protocol: str | None = None  # HTTP | HTTPS | TCP | TLS | UDP | TCP_UDP | GENEVE (labels the graph edge)
+    port: int | None = None
 
 
 class Route53RecordDependency(_Model):

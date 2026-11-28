@@ -29,6 +29,7 @@ snipops-sandbox/
 # Node / Next.js
 node_modules/
 .next/
+.next-*/
 out/
 apps/web/test-results/
 apps/web/playwright-report/

@@ -1,0 +1,172 @@
+"""Remediation: request validation (safety gate / RBAC) and the PR-generation job."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.errors import ApiError, conflict, forbidden, not_found
+from app.db.models import CloudAccount, CloudResource, GitConnection, RemediationPR, User, WasteFinding
+from app.db.session import tenant_session
+from app.services.common import add_audit, finding_query, now_utc, to_discovered, to_evaluated
+from app.services.jobs import JobFailure, JobTracker
+from app.services.notifications import notify_slack
+from worker.providers.factory import build_vcs_provider
+
+logger = logging.getLogger(__name__)
+
+BLOCKING_SCORE = 0.85
+
+
+async def authorize_remediation(
+    session: AsyncSession,
+    *,
+    org_id: uuid.UUID,
+    finding_id: uuid.UUID,
+    user_id: uuid.UUID,
+    role: str,
+    override_safety: bool,
+    override_reason: str | None,
+) -> WasteFinding:
+    row = (await session.execute(finding_query(org_id).where(WasteFinding.id == finding_id))).first()
+    if row is None:
+        raise not_found("finding")
+    finding: WasteFinding = row[0]
+    if finding.status in {"pr_created", "merged"}:
+        raise conflict("already_remediated", "A pull request already exists for this finding")
+    if finding.status in {"dismissed", "ignored_by_policy"}:
+        raise conflict("not_remediable", f"Finding is {finding.status}; it cannot be remediated")
+    action = finding.recommended_action or {}
+    if not action.get("automatable", True) or not finding.manual_pr_allowed:
+        raise conflict(
+            "not_automatable",
+            "This finding is advisory / runbook-only. Use the generated Verified Ops Runbook instead of a PR.",
+        )
+    if finding.safety_score < BLOCKING_SCORE:
+        if role != "admin":
+            raise forbidden("Only an admin can override a safety block")
+        if not override_safety:
+            raise conflict(
+                "safety_blocked",
+                f"Safety score {finding.safety_score:.3f} is below {BLOCKING_SCORE}; an admin override is required",
+            )
+        if not (override_reason or "").strip():
+            raise ApiError(422, "override_reason_required", "A reason is required to override the safety gate")
+        add_audit(
+            session,
+            org_id=org_id,
+            actor_user_id=user_id,
+            action="safety_override",
+            target_id=str(finding.id),
+            metadata={"safety_score": finding.safety_score, "reason": override_reason, "finding_key": finding.finding_key},
+        )
+    return finding
+
+
+def _validation_logs(validation: dict[str, Any] | None) -> str:
+    lines: list[str] = []
+    for step in (validation or {}).get("steps", []):
+        lines.append(f"[{step.get('status')}] {step.get('name')} ({step.get('runner')}, {step.get('duration_ms', 0)} ms)")
+        if step.get("output"):
+            lines.append(str(step["output"]).rstrip())
+    return "\n".join(lines)
+
+
+async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: dict[str, Any]) -> dict[str, Any]:
+    from worker.remediation import RemediationNotAllowedError, RemediationValidationError, remediate_finding
+
+    settings = get_settings()
+    finding_id = uuid.UUID(payload["finding_id"])
+    user_id = uuid.UUID(payload["user_id"]) if payload.get("user_id") else None
+    await tracker.update("preparing", "running")
+    async with tenant_session(org_id) as s:
+        row = (
+            await s.execute(
+                finding_query(org_id).add_columns(CloudAccount).where(WasteFinding.id == finding_id)
+                .where(CloudAccount.id == CloudResource.cloud_account_id)
+            )
+        ).first()
+        if row is None:
+            raise JobFailure("finding not found")
+        finding, resource, aws_account_id, account = row
+        git = (
+            await s.execute(
+                select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at)
+            )
+        ).scalars().first()
+        if git is None:
+            raise JobFailure("No git repository is connected for this organization")
+        user = (
+            await s.execute(select(User).where(User.id == user_id, User.org_id == org_id))
+        ).scalar_one_or_none() if user_id else None
+        evaluated = to_evaluated(finding)
+        discovered = to_discovered(resource, aws_account_id)
+        meta = {"finding_key": finding.finding_key, "savings": finding.monthly_savings_usd}
+        email = user.email if user else None
+        repo, base_branch = git.repo_full_name, git.default_branch
+        vcs = build_vcs_provider(git, settings)
+    await tracker.update("preparing", "completed")
+
+    await tracker.update("remediating", "running")
+    try:
+        result = await remediate_finding(
+            vcs=vcs,
+            resource=discovered,
+            finding=evaluated,
+            repo_full_name=repo,
+            base_branch=base_branch,
+            now=now_utc(),
+            actor_email=email,
+        )
+    except RemediationValidationError as exc:
+        report = getattr(exc, "report", None)
+        diagnostics = report.model_dump(mode="json") if hasattr(report, "model_dump") else {"message": str(exc)}
+        raise JobFailure(f"Patch validation failed: {exc}", {"validation": diagnostics}) from exc
+    except RemediationNotAllowedError as exc:
+        raise JobFailure(f"Remediation not allowed: {exc}") from exc
+    await tracker.update("remediating", "completed", {"branch": result.branch_name})
+
+    await tracker.update("saving", "running")
+    validation = result.validation.model_dump(mode="json")
+    async with tenant_session(org_id) as s:
+        pr = RemediationPR(
+            org_id=org_id,
+            finding_id=finding_id,
+            repo_full_name=repo,
+            pr_number=result.pr_number,
+            pr_url=result.pr_url,
+            branch_name=result.branch_name,
+            title=result.pr_title,
+            body_markdown=result.pr_body_markdown,
+            hcl_diff=result.unified_diff,
+            rollback_script=result.rollback_script,
+            files_changed=list(result.files_changed),
+            commit_sha=result.commit_sha,
+            validation=validation,
+            validation_passed=bool(result.validation.passed),
+            validation_logs=_validation_logs(validation),
+            pr_state=result.pr_state,
+            created_by=user_id,
+        )
+        s.add(pr)
+        db_finding = (
+            await s.execute(select(WasteFinding).where(WasteFinding.id == finding_id, WasteFinding.org_id == org_id))
+        ).scalar_one()
+        db_finding.status = "pr_created"
+        add_audit(
+            s, org_id=org_id, actor_user_id=user_id, action="pr_created", target_id=str(pr.id),
+            metadata={**meta, "pr_number": result.pr_number, "repo": repo, "state": result.pr_state},
+        )
+        pr_id = pr.id
+    await tracker.update("saving", "completed")
+    await notify_slack(
+        org_id,
+        f"SnipOps opened PR #{result.pr_number} on {repo}: {result.pr_title} "
+        f"(saves ${meta['savings']:,.2f}/mo)",
+    )
+    return {"pr_id": str(pr_id)}
