@@ -130,7 +130,7 @@ export function PatchTab({ finding }: { finding: FindingDetail }) {
             )}
           </div>
           <div className="border-t px-5 py-3 text-xs text-muted-foreground">
-            On PR creation the patch is validated in an air-gapped sandbox: <span className="font-mono">terraform fmt</span>, <span className="font-mono">validate</span>, <span className="font-mono">tflint</span>. Results appear on the pull request.
+            On PR creation the patch is validated offline on a throwaway copy: <span className="font-mono">terraform fmt</span>, <span className="font-mono">validate</span>, <span className="font-mono">tflint</span>. Results appear on the pull request.
           </div>
         </GlassPanel>
       )}

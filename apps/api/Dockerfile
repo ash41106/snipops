@@ -3,7 +3,7 @@
 #   docker build -f apps/api/Dockerfile -t snipops/api .
 
 ARG PYTHON_VERSION=3.12
-ARG GO_VERSION=1.23
+ARG GO_VERSION=1.27
 
 FROM golang:${GO_VERSION}-alpine AS hcl-patcher
 WORKDIR /src

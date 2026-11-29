@@ -27,7 +27,7 @@ from app.services.common import (
     to_evaluated,
 )
 from app.services.jobs import job_is_active, remediation_lock, runner
-from app.services.remediation import authorize_remediation, needs_override
+from app.services.remediation import authorize_remediation, broken_references, needs_override
 from app.services.serializers import finding_summary, pr_summary
 from app.services.validation import clean_text
 
@@ -82,7 +82,7 @@ async def list_findings(
     ctx: Ctx = viewer,
 ) -> dict[str, Any]:
     query = finding_query(ctx.org_id)
-    for column, raw in (
+    for field, raw in (
         (WasteFinding.status, status),
         (WasteFinding.finding_type, finding_type),
         (CloudResource.environment, environment),
@@ -90,7 +90,7 @@ async def list_findings(
     ):
         if raw:
             values = [v.strip() for v in raw.split(",") if v.strip()]
-            query = query.where(column.in_(values))
+            query = query.where(field.in_(values))
     if min_savings is not None:
         query = query.where(cast(WasteFinding.monthly_savings_usd, Float) >= min_savings)
     if min_safety_score is not None:
@@ -227,6 +227,7 @@ async def get_finding(finding_id: str, ctx: Ctx = viewer) -> dict[str, Any]:
             "pr": pr_summary(pr_row[0], finding, resource, pr_row[1]) if pr_row else None,
             "dismissed_reason": finding.dismissed_reason,
             "requires_override": needs_override(finding, threshold),
+            "override_blocked_reason": broken_references(finding),
         }
     )
     return out

@@ -26,6 +26,8 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import ruptures as rpt
+from ruptures.costs import CostRbf
+from ruptures.exceptions import NotEnoughPoints
 
 from worker.domain import (
     Changepoint,
@@ -94,6 +96,30 @@ def _resample_buckets(
     return starts, out
 
 
+class FastCostRbf(CostRbf):
+    """ruptures' rbf cost with O(1) segment costs instead of re-summing a Gram sub-matrix.
+
+    PELT asks for hundreds of thousands of segment costs. Prefix sums of the Gram matrix (and of its
+    diagonal) turn each one into four lookups; the kernel, median heuristic and clipping are ruptures' own.
+    """
+
+    def fit(self, signal: np.ndarray) -> FastCostRbf:
+        super().fit(signal)
+        gram = self.gram
+        n = gram.shape[0]
+        self._block = np.zeros((n + 1, n + 1))
+        self._block[1:, 1:] = gram.cumsum(axis=0).cumsum(axis=1)
+        self._diag = np.concatenate(([0.0], np.cumsum(np.diagonal(gram))))
+        return self
+
+    def error(self, start: int, end: int) -> float:
+        if end - start < self.min_size:
+            raise NotEnoughPoints
+        b = self._block
+        block = b[end, end] - b[start, end] - b[end, start] + b[start, start]
+        return float(self._diag[end] - self._diag[start] - block / (end - start))
+
+
 def detect_changepoints(
     timestamps: Sequence[datetime],
     values: Sequence[float],
@@ -112,7 +138,7 @@ def detect_changepoints(
 
     scale = max(float(x.std()), 0.1 * abs(float(x.mean())), 1e-9)
     z = ((x - x.mean()) / scale).reshape(-1, 1)
-    bkps = rpt.Pelt(model="rbf", min_size=4, jump=1).fit(z).predict(pen=pen)
+    bkps = rpt.Pelt(custom_cost=FastCostRbf(), min_size=4, jump=1).fit(z).predict(pen=pen)
     edges = [0, *[b for b in bkps if 0 < b < x.size], x.size]
 
     found: list[Changepoint] = []

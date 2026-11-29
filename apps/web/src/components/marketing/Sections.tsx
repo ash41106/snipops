@@ -73,9 +73,9 @@ const SAFETY = [
   { i: ShieldCheck, t: "Read-only IAM", d: "No write permission exists to misuse. Infrastructure only changes when a human merges." },
   { i: Gauge, t: "0.85 circuit breaker", d: "Below the safety score, SnipOps stops. It cannot be overridden by a bigger saving." },
   { i: GitPullRequest, t: "Prod is always reviewed", d: "Production patches are never auto-merged. Every one waits for a person." },
-  { i: WifiOff, t: "Air-gapped validation", d: "terraform validate runs with --network none, so a patch cannot phone home or reach your cloud." },
-  { i: EyeOff, t: "Zero source retention", d: "Your Terraform is read to build the patch and not stored afterwards." },
-  { i: Filter, t: "LLM data minimization", d: "The bounded Claude fallback sees only the minimal HCL needed to locate a resource, not your repo." },
+  { i: WifiOff, t: "Offline validation", d: "Terraform is validated on a throwaway copy, with your cloud credentials removed and remote downloads blocked." },
+  { i: EyeOff, t: "No repository retention", d: "The clone is deleted when the job ends. Only the diff, file paths and quoted comments behind a finding are kept." },
+  { i: Filter, t: "LLM data minimization", d: "If Claude is enabled, it sees only what relates to a finding: nearby code, comments, commits and resource facts. Never the whole repo." },
 ];
 
 export function Safety() {
@@ -106,7 +106,7 @@ const ROWS: [string, Mark, Mark, Mark][] = [
   ["Maps a resource to the exact Terraform file and line", "yes", "no", "no"],
   ["Reads human intent and scores blast radius", "yes", "no", "no"],
   ["Opens a reviewable pull request", "yes", "no", "no"],
-  ["Validates the patch in an air-gapped sandbox", "yes", "no", "no"],
+  ["Validates the patch offline before review", "yes", "no", "no"],
   ["Verifies realized savings against billing", "yes", "part", "no"],
   ["Needs zero write access", "yes", "yes", "yes"],
 ];
@@ -194,10 +194,10 @@ export function Pricing() {
 
 const FAQ = [
   ["What permissions does SnipOps need?", "Read-only IAM: CloudWatch metrics, Cost Explorer and resource describe calls. There is no write permission to grant, so SnipOps cannot change your infrastructure. Changes arrive only as GitHub pull requests."],
-  ["Can it break production?", "Not on its own. Anything below the 0.85 safety score is never patched, production changes are always human-reviewed, every patch is validated in an air-gapped sandbox, and each PR ships a rollback script."],
+  ["Can it break production?", "Not on its own. Anything below the safety threshold (0.85 by default) is not patched unless an admin overrides it with a recorded reason. Production changes are always human-reviewed, every patch is validated offline, and each PR ships a rollback script."],
   ["Does it touch databases?", "It can analyze them, and it treats stateful resources with the strictest blast-radius scoring. Spiky workloads like a payroll database that peaks on the 1st get an advisory, never an automatic downsize."],
   ["What if a resource was created by hand (ClickOps)?", "When no Terraform owns the resource, SnipOps does not guess. It produces a verified ClickOps runbook with the exact console steps and a rollback, and flags the resource as unmanaged."],
-  ["What data goes to the LLM?", "Only the minimal HCL needed by the bounded fallback to locate a resource, and only when tfstate and the HCL AST could not resolve it. Your repository is not sent, and no source is retained."],
+  ["What data goes to the LLM?", "Nothing unless the operator enables Claude. Then it receives what relates to a finding: nearby Terraform, code comments, commit messages, resource tags and resource facts. Your whole repository is not sent."],
   ["Does it handle for_each and modules?", "Yes. Mapping goes through tfstate addresses and the HCL AST, so instances created by for_each, count and nested modules resolve to the block that actually defines them."],
   ["How are savings verified?", "After a PR merges, SnipOps compares the real AWS Cost Explorer spend against the baseline and writes the result to an immutable ledger. Only verified savings count toward outcome pricing."],
   ["Can we self-host it?", "Self-hosted deployment is available on the Enterprise plan, so telemetry and code analysis stay inside your own environment."],
@@ -230,7 +230,7 @@ export function FinalCta() {
         <h2 className="mk-h2">
           See <span className="mk-serif">$17.7k a month</span> turn into a pull request.
         </h2>
-        <p className="mk-lede">Spin up the Acme Cloud Corp sandbox. No AWS account, no credentials, about a minute.</p>
+        <p className="mk-lede">Spin up the Acme Cloud Corp sandbox. No AWS account, no credentials, under a minute.</p>
         <div className="mk-hero-cta">
           <DemoButton className="mk-btn mk-btn--dark">Launch live demo</DemoButton>
           <Link href="/register" className="mk-btn mk-btn--ghost">Create a workspace</Link>
@@ -249,10 +249,11 @@ export function Footer() {
           <p>The autonomous agent for cloud waste. Read-only. Humans merge.</p>
         </div>
         <nav aria-label="Footer">
-          <a href="#how">How it works</a>
-          <a href="#safety">Safety</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
+          <Link href="/#how">How it works</Link>
+          <Link href="/#safety">Safety</Link>
+          <Link href="/#pricing">Pricing</Link>
+          <Link href="/#faq">FAQ</Link>
+          <Link href="/security">Security &amp; data</Link>
           <Link href="/login">Sign in</Link>
         </nav>
         <small>© 2026 SnipOps. Acme Cloud Corp is a fictional demo company.</small>

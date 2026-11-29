@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, get_settings
@@ -124,8 +125,9 @@ async def delete_cloud_account(account_id: str, ctx: Ctx = admin) -> Response:
     except ValueError as exc:
         raise not_found("cloud account") from exc
     async with ctx.tx() as s:
-        result = await s.execute(
-            delete(CloudAccount).where(CloudAccount.id == aid, CloudAccount.org_id == ctx.org_id)
+        result = cast(
+            CursorResult[Any],
+            await s.execute(delete(CloudAccount).where(CloudAccount.id == aid, CloudAccount.org_id == ctx.org_id)),
         )
         if result.rowcount == 0:
             raise not_found("cloud account")

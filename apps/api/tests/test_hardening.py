@@ -23,6 +23,7 @@ from app.core.config import (
 from app.core.rate_limit import limiter
 from app.db.models import CloudResource, GitConnection, Job, Organization, RemediationPR, User, WasteFinding
 from app.db.session import tenant_session
+from app.main import create_app
 from app.services import github_oauth, jobs, ledger
 from app.services.auto_pr import open_auto_prs
 from app.services.common import now_utc
@@ -85,21 +86,65 @@ async def test_login_hashes_once_for_known_and_unknown_accounts(
         assert resp.status_code == 401 and len(calls) == 1
 
 
-async def test_account_limit_ignores_client_address(
+async def _login_from(address: str, email: str, password: str) -> int:
+    transport = httpx.ASGITransport(app=create_app(get_settings()), client=(address, 40000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test/api/v1") as other:
+        return (await other.post("/auth/login", json={"email": email, "password": password})).status_code
+
+
+async def test_one_address_cannot_lock_the_owner_out(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     s = await register(client)
     limiter.reset()
     monkeypatch.setattr(get_settings(), "rate_limit_enabled", True)
     monkeypatch.setattr(get_settings(), "auth_rate_limit_per_minute", 10_000)
-    codes = []
-    for i in range(get_settings().auth_account_limit_per_15_min + 3):
-        resp = await client.post(
-            "/auth/login", json={"email": s["email"], "password": "wrong"}, headers={"X-Forwarded-For": f"10.0.0.{i}"}
-        )
-        codes.append(resp.status_code)
-    assert codes[-3:] == [429, 429, 429]
+    codes = [await _login_from("10.0.0.1", s["email"], "wrong") for _ in range(130)]
+    assert codes[:10] == [401] * 10 and set(codes[10:]) == {429}
+    assert await _login_from("10.0.0.2", s["email"], PASSWORD) == 200
     limiter.reset()
+
+
+async def test_guessing_from_many_addresses_is_still_bounded(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = await register(client)
+    limiter.reset()
+    monkeypatch.setattr(get_settings(), "rate_limit_enabled", True)
+    monkeypatch.setattr(get_settings(), "auth_account_global_limit_per_15_min", 20)
+    codes = [await _login_from(f"10.1.0.{i}", s["email"], "wrong") for i in range(23)]
+    assert codes == [401] * 20 + [429] * 3
+    limiter.reset()
+
+
+async def test_change_password(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    url, new = "/auth/change-password", "a-brand-new-password"
+    wrong = await client.post(url, json={"current_password": "nope", "new_password": new}, headers=s["headers"])
+    assert wrong.status_code == 403 and wrong.json()["detail"]["code"] == "wrong_password"
+    same = await client.post(url, json={"current_password": PASSWORD, "new_password": PASSWORD}, headers=s["headers"])
+    assert same.status_code == 422
+    short = await client.post(url, json={"current_password": PASSWORD, "new_password": "short"}, headers=s["headers"])
+    assert short.status_code == 422
+    done = await client.post(url, json={"current_password": PASSWORD, "new_password": new}, headers=s["headers"])
+    assert done.status_code == 200, done.text
+    client.cookies.clear()
+    assert (await client.get("/auth/me", headers=s["headers"])).status_code == 401  # other sessions end
+    fresh = {"Authorization": f"Bearer {done.json()['access_token']}"}
+    assert (await client.get("/auth/me", headers=fresh)).status_code == 200
+    assert (await client.post("/auth/login", json={"email": s["email"], "password": PASSWORD})).status_code == 401
+    assert (await client.post("/auth/login", json={"email": s["email"], "password": new})).status_code == 200
+
+
+async def test_demo_workspaces_cannot_set_a_password(client: httpx.AsyncClient, stuck_jobs: None) -> None:
+    demo_session = (await client.post("/auth/demo-session", json={})).json()
+    client.cookies.clear()
+    resp = await client.post(
+        "/auth/change-password",
+        json={"current_password": "anything-at-all", "new_password": "a-brand-new-password"},
+        headers={"Authorization": f"Bearer {demo_session['access_token']}"},
+    )
+    assert resp.status_code == 403
 
 
 @pytest.mark.parametrize("field", ["org_name", "full_name"])
@@ -349,3 +394,54 @@ async def test_installation_must_be_proven(client: httpx.AsyncClient, monkeypatc
     assert as_session.status_code == 401
     mine = await client.post("/git-connections", json={**repo, "grant": grant}, headers=victim["headers"])
     assert mine.status_code == 201, mine.text
+
+
+# --- shared rate limits and remaining review items ---------------------------------------------
+
+
+async def test_redis_limits_are_shared_between_processes() -> None:
+    import fakeredis
+    from app.core.rate_limit import RateLimiter, RedisWindow
+
+    server = fakeredis.FakeServer()
+    first, second = RateLimiter(), RateLimiter()  # two API processes
+    first.use_redis(RedisWindow(fakeredis.FakeAsyncRedis(server=server)))
+    second.use_redis(RedisWindow(fakeredis.FakeAsyncRedis(server=server)))
+    results = [await (first if i % 2 else second).check("login:1.2.3.4", 5) for i in range(8)]
+    assert results[:5] == [None] * 5 and all(w is not None and w > 0 for w in results[5:])
+    await first.forget("login:1.2.3.4")
+    assert await second.check("login:1.2.3.4", 5) is None
+
+
+async def test_redis_outage_falls_back_to_memory() -> None:
+    from app.core.rate_limit import RateLimiter, RedisWindow
+
+    class Down:
+        def pipeline(self, **_: Any) -> Any:
+            raise ConnectionError("redis is down")
+
+    limiter_ = RateLimiter()
+    limiter_.use_redis(RedisWindow(Down()))
+    assert [await limiter_.check("k", 2) is None for _ in range(3)] == [True, True, False]
+
+
+async def test_teardown_that_breaks_terraform_cannot_be_overridden(client: httpx.AsyncClient) -> None:
+    s = await register(client)
+    ids = await seed_finding(s["org"]["id"], safety=0.3, with_pr=False)
+    await _update(s["org"]["id"], WasteFinding, status="blocked_safety", safety_breakdown=[
+        {"check": "downstream_tf_refs", "impact": -0.4, "passed": False, "blocking": True,
+         "detail": "1 Terraform dependent would break: aws_route53_record.failover."},
+    ])
+    path = f"/findings/{ids['finding_id']}"
+    assert "aws_route53_record.failover" in (await client.get(path, headers=s["headers"])).json()["override_blocked_reason"]
+    resp = await client.post(f"{path}/remediate", json={"override_safety": True, "override_reason": "really"},
+                             headers=s["headers"])
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "breaks_terraform"
+
+
+async def test_demo_capacity(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, stuck_jobs: None) -> None:
+    from app.services import demo
+
+    monkeypatch.setattr(get_settings(), "demo_max_active", await demo.active_demo_count())
+    resp = await client.post("/auth/demo-session", json={})
+    assert resp.status_code == 503 and resp.json()["detail"]["code"] == "demo_capacity"

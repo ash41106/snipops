@@ -16,7 +16,7 @@ from sqlalchemy import text
 from app.core.config import VERSION, Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.http import BodyLimitMiddleware, SecurityHeadersMiddleware
-from app.core.rate_limit import SlidingWindowLimiter
+from app.core.rate_limit import limiter
 from app.db.session import close_db, get_db, init_db
 from app.routers import analytics, auth, connections, findings, jobs, prs, settings, webhooks
 from app.services.demo import cleanup_expired_demos
@@ -30,15 +30,12 @@ RATE_LIMIT_EXEMPT = (f"{API_PREFIX}/health", f"{API_PREFIX}/webhooks/")
 
 def _install_rate_limit(app: FastAPI, cfg: Settings) -> None:
     """Per-client sliding-window limit across the API (auth routes have their own, stricter limit)."""
-    limiter = SlidingWindowLimiter()
-    app.state.api_limiter = limiter
-
     @app.middleware("http")
     async def _rate_limit(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         path = request.url.path
         if cfg.rate_limit_enabled and path.startswith(API_PREFIX) and not path.startswith(RATE_LIMIT_EXEMPT):
             client = request.client.host if request.client else "unknown"
-            wait = limiter.check(f"api:{client}", cfg.api_rate_limit_per_minute)
+            wait = await limiter.check(f"api:{client}", cfg.api_rate_limit_per_minute)
             if wait is not None:
                 return JSONResponse(
                     {"detail": {"code": "rate_limited", "message": f"Too many requests; retry in {int(wait) + 1}s"}},

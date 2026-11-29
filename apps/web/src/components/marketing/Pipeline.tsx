@@ -9,7 +9,7 @@ const STAGES = [
   { t: "Statistical proof", d: "STL decomposition and FFT find the real seasonality. PELT locates regime changes. Rightsizing is constrained by P99.9, not averages." },
   { t: "Cloud-to-code mapping", d: "tfstate first, then the HCL AST, then a bounded Claude fallback. If no code owns the resource, you get a verified ClickOps runbook instead." },
   { t: "Blast radius & safety gate", d: "Static dependency reach plus runtime behavior, scored against a hard 0.85 gate and a human-intent guardrail read from your own comments." },
-  { t: "Sandboxed patch & validation", d: "A comment-preserving hclwrite patch, then terraform validate with --network none. A rollback script is generated with it." },
+  { t: "Sandboxed patch & validation", d: "A comment-preserving hclwrite patch, then offline terraform validate. A rollback script is generated with it." },
   { t: "GitHub PR", d: "The pull request carries the evidence, the diff, the score and the rollback. Production changes are always human-reviewed." },
   { t: "Verified savings ledger", d: "After merge, the saving is checked against AWS Cost Explorer and written to an immutable ledger. Unverified dollars are never billed." },
 ];
@@ -140,7 +140,7 @@ function Artifact({ i }: { i: number }) {
             ))}
           </pre>
           <div className="mk-ok">
-            <Check size={15} /> terraform validate <span>--network none</span>
+            <Check size={15} /> terraform validate <span>offline</span>
           </div>
         </div>
       );

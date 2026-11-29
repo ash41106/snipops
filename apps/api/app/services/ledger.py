@@ -82,6 +82,7 @@ async def verify_pr(
     if row is None or row[0].merged_at is None:
         raise LookupError("merged pull request not found")
     pr, finding, resource, account = row
+    merged_at: datetime = row[0].merged_at
     recorded = set(
         (await session.execute(select(SavingsLedger.verification_window).where(SavingsLedger.pr_id == pr.id)))
         .scalars()
@@ -93,12 +94,12 @@ async def verify_pr(
     for window in windows:
         if window in recorded:
             continue
-        as_of = pr.merged_at + WINDOWS[window] if simulated else now_utc()
+        as_of = merged_at + WINDOWS[window] if simulated else now_utc()
         cloud = build_cloud_provider(account, settings, applied, now=as_of)
         verification = await verify_savings(
             cloud=cloud,
             resource=discovered,
-            merged_at=pr.merged_at,
+            merged_at=merged_at,
             predicted_monthly_usd=float(finding.monthly_savings_usd),
             window=window,
             as_of=as_of,

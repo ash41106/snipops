@@ -358,7 +358,8 @@ export function FindingDetailView({ id }: { id: string }) {
   const f = q.data;
   const canAct = me.data?.user.role !== "viewer";
   // manual_pr_allowed=false means runbook only; requires_override means an admin may force a PR.
-  const actionable = (f.status === "open" || f.status === "blocked_safety") && !f.pr && f.manual_pr_allowed;
+  const actionable =
+    (f.status === "open" || f.status === "blocked_safety") && !f.pr && f.manual_pr_allowed && !f.override_blocked_reason;
   const overrideNeedsAdmin = f.requires_override && me.data?.user.role !== "admin";
 
   return (
@@ -449,9 +450,20 @@ export function FindingDetailView({ id }: { id: string }) {
               <li className="flex items-center justify-between">
                 <span>Manual PR allowed</span>
                 <Pill tone={f.manual_pr_allowed && !f.requires_override ? "good" : "bad"}>
-                  {!f.manual_pr_allowed ? "no, runbook only" : f.requires_override ? "admin override" : "yes"}
+                  {!f.manual_pr_allowed
+                    ? "no, runbook only"
+                    : f.override_blocked_reason
+                      ? "no, breaks Terraform"
+                      : f.requires_override
+                        ? "admin override"
+                        : "yes"}
                 </Pill>
               </li>
+              {f.override_blocked_reason && !f.pr && (
+                <li className="rounded-lg bg-danger/[0.07] p-2.5 leading-relaxed text-danger">
+                  {f.override_blocked_reason} Update or remove those references first.
+                </li>
+              )}
               <li className="flex items-center justify-between">
                 <span>Mapping</span>
                 <span className="truncate font-mono text-muted-foreground">{f.iac.file_path ? `${f.iac.file_path}${f.iac.line_start ? `:${f.iac.line_start}` : ""}` : "no IaC file"}</span>

@@ -465,6 +465,68 @@ function AuditTab() {
   );
 }
 
+function PasswordPanel() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const tooShort = next.length > 0 && next.length < 10;
+  const mismatch = confirm.length > 0 && confirm !== next;
+  const ready = current.length > 0 && next.length >= 10 && confirm === next;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    try {
+      await api.auth.changePassword(current, next);
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      toast.success("Password changed", { description: "Your other sessions have been signed out." });
+    } catch (err) {
+      toast.error("Couldn't change the password", { description: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fields = [
+    { id: "pw-current", label: "Current password", value: current, set: setCurrent, auto: "current-password", invalid: false },
+    { id: "pw-new", label: "New password", value: next, set: setNext, auto: "new-password", invalid: tooShort },
+    { id: "pw-confirm", label: "Repeat new password", value: confirm, set: setConfirm, auto: "new-password", invalid: mismatch },
+  ];
+
+  return (
+    <GlassPanel>
+      <PanelHeader title="Password" description="Changing it signs out your other sessions." />
+      <form className="space-y-3 px-5 pb-5 pt-3" onSubmit={submit}>
+        {fields.map((f) => (
+          <div key={f.id} className="space-y-1.5">
+            <Label htmlFor={f.id}>{f.label}</Label>
+            <Input
+              id={f.id}
+              type="password"
+              value={f.value}
+              onChange={(e) => f.set(e.target.value)}
+              autoComplete={f.auto}
+              maxLength={256}
+              aria-invalid={f.invalid}
+              disabled={busy}
+            />
+          </div>
+        ))}
+        <p className="text-[11px] text-muted-foreground" aria-live="polite">
+          {mismatch ? "The new passwords don't match." : "At least 10 characters."}
+        </p>
+        <Button type="submit" className={blackPill} disabled={!ready || busy}>
+          {busy ? <Loader2 className="animate-spin" /> : <Lock />} Change password
+        </Button>
+      </form>
+    </GlassPanel>
+  );
+}
+
 function OrgTab() {
   const me = useMe();
   const accounts = useCloudAccounts();
@@ -511,6 +573,7 @@ function OrgTab() {
             <Pill tone={user.role === "admin" ? "coral" : user.role === "engineer" ? "lilac" : "neutral"}>{user.role}</Pill>
           </div>
         </GlassPanel>
+        {!org.is_demo_mode && <PasswordPanel />}
         <GlassPanel>
           <PanelHeader
             title="Connections"

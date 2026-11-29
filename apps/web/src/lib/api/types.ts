@@ -377,6 +377,8 @@ export interface FindingDetail extends Omit<FindingSummary, "resource"> {
   pr: PullRequestSummary | null;
   dismissed_reason: string | null;
   requires_override: boolean;
+  /** Set when no override can help: the change would break other Terraform. */
+  override_blocked_reason: string | null;
 }
 
 export interface TelemetrySeries {

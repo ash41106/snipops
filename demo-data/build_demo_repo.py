@@ -77,7 +77,7 @@ class FileLock:
     def __init__(self, path: Path, timeout: float = 180.0, stale: float = 300.0) -> None:
         self.path, self.timeout, self.stale = path, timeout, stale
 
-    def __enter__(self) -> "FileLock":
+    def __enter__(self) -> FileLock:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         deadline = time.monotonic() + self.timeout
         while True:
@@ -94,7 +94,7 @@ class FileLock:
                 except FileNotFoundError:
                     continue
                 if time.monotonic() > deadline:
-                    raise TimeoutError(f"timed out waiting for {self.path}")
+                    raise TimeoutError(f"timed out waiting for {self.path}") from None
                 time.sleep(0.1)
 
     def __exit__(self, *exc: object) -> None:

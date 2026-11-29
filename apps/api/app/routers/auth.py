@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings, get_settings
-from app.core.errors import ApiError, forbidden
-from app.core.rate_limit import auth_rate_limit, check_account_attempt, clear_account_attempts
+from app.core.errors import ApiError, conflict, forbidden
+from app.core.rate_limit import (
+    auth_rate_limit,
+    check_account_attempt,
+    clear_account_attempts,
+    client_host,
+)
 from app.core.security import (
     clear_session_cookie,
     create_access_token,
@@ -56,6 +62,11 @@ class LoginBody(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=10, max_length=256)
+
+
 def build_session(settings: Settings, user: User, org: Organization, response: Response) -> dict[str, Any]:
     token, expires = create_access_token(
         settings, user_id=user.id, org_id=user.org_id, role=user.role, version=user.token_version or 0
@@ -96,14 +107,16 @@ async def register(body: RegisterBody, response: Response, settings: Settings = 
 
 
 @router.post("/auth/login", dependencies=[Depends(auth_rate_limit("login"))])
-async def login(body: LoginBody, response: Response, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
-    check_account_attempt(body.email)
+async def login(
+    body: LoginBody, request: Request, response: Response, settings: Settings = Depends(get_settings)
+) -> dict[str, Any]:
+    await check_account_attempt(body.email, client_host(request))
     record = await find_user_by_email(body.email)
     # Exactly one hash verification whether or not the account exists, so timing reveals nothing.
     valid = await verify_password_async(body.password, record.password_hash if record else None)
     if record is None or not valid:
         raise ApiError(401, "invalid_credentials", "Incorrect email or password")
-    clear_account_attempts(body.email)
+    await clear_account_attempts(body.email, client_host(request))
     async with tenant_session(record.org_id) as s:
         user = (await s.execute(select(User).where(User.id == record.id, User.org_id == record.org_id))).scalar_one()
         org = await get_org(s, record.org_id)
@@ -139,6 +152,47 @@ async def logout(request: Request, response: Response, settings: Settings = Depe
     clear_session_cookie(response)
     response.status_code = 204
     return response
+
+
+@router.post("/auth/change-password", dependencies=[Depends(auth_rate_limit("password"))])
+async def change_password(
+    body: ChangePasswordBody,
+    request: Request,
+    response: Response,
+    ctx: Ctx = Depends(current_ctx),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Set a new password and end every other session; the caller receives a fresh one."""
+    me_query = select(User).where(User.id == ctx.user_id, User.org_id == ctx.org_id)
+    async with ctx.tx() as s:
+        user = (await s.execute(me_query)).scalar_one()
+        org = await get_org(s, ctx.org_id)
+    if org.is_demo_mode:
+        raise forbidden("Demo workspaces have no password to change")
+    host = client_host(request)
+    # A stolen session must not become a way to guess the password.
+    await check_account_attempt(user.email, host)
+    if not await verify_password_async(body.current_password, user.password_hash):
+        raise ApiError(403, "wrong_password", "The current password is incorrect")
+    await clear_account_attempts(user.email, host)
+    if body.new_password == body.current_password:
+        raise ApiError(422, "password_unchanged", "The new password must differ from the current one")
+    new_hash = await hash_password_async(body.new_password)
+    async with ctx.tx() as s:
+        result = cast(
+            CursorResult[Any],
+            await s.execute(
+                update(User)
+                .where(User.id == ctx.user_id, User.org_id == ctx.org_id, User.token_version == user.token_version)
+                .values(password_hash=new_hash, token_version=User.token_version + 1)
+            ),
+        )
+        if result.rowcount != 1:  # signed out or changed elsewhere while we were hashing
+            raise conflict("session_changed", "Your session changed; sign in again and retry")
+        add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="password_changed", target_id=str(ctx.user_id))
+    async with ctx.tx() as s:
+        user = (await s.execute(me_query)).scalar_one()
+    return build_session(settings, user, org, response)
 
 
 @router.get("/auth/me")

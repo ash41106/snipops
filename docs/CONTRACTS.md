@@ -41,7 +41,7 @@ Product name: **SnipOps** — "Snip cloud waste. Ship the PR."
 |---|---|---|
 | DB | PostgreSQL 16 + RLS (`postgresql+asyncpg://`) | SQLite file (`sqlite+aiosqlite:///./snipops.db`) — app-level tenant scoping still enforced |
 | Tasks | Celery 5 + Redis 7 + Beat | `SNIPOPS_TASK_MODE=inline` → same task functions run in-process (asyncio background tasks) |
-| TF validation | Hardened `tf-validator` container (`--network none`) | local `terraform`/`tflint` binaries → native `hcl-patcher validate` fallback (report which runner ran — never fake a pass) |
+| TF validation | Hardened `tf-validator` container (`--network none`) | local `terraform`/`tflint` binaries (dead proxy, no git transports: remote modules are never downloaded; `init` reports skipped) → native `hcl-patcher validate` fallback (report which runner ran — never fake a pass) |
 | LLM | Claude (`ANTHROPIC_API_KEY`, model `SNIPOPS_LLM_MODEL`, default `claude-sonnet-5-5`) | if no key: deterministic heuristic resolver/guardrail, clearly labeled `analyzer: "regex+heuristic"` / `resolver: "heuristic"` |
 
 Key env vars (all `SNIPOPS_` prefixed, read via `pydantic-settings` in `app/core/config.py`):
@@ -287,8 +287,10 @@ numbers (USD, 2 dp). Timestamps ISO-8601 UTC. Lists: `{"items": [...], "total": 
 ```text
 POST /auth/register {org_name, full_name, email, password}            -> Session
 POST /auth/login    {email, password}                                    -> Session
-POST /auth/demo-session {}                                               -> Session   (public; provisions/attaches demo org + runs first scan if none)
+POST /auth/demo-session {}                                               -> Session   (public; provisions/attaches demo org + runs first scan if none;
+                                                                                     503 demo_capacity when full)
 POST /auth/logout                                                        -> 204 (revokes every token of that user)
+POST /auth/change-password {current_password, new_password}              -> Session   (ends other sessions; 403 wrong_password; not for demo orgs)
 GET  /auth/me                                                            -> {user: User, org: Org}
 POST /demo/reset                                                         -> {job_id}  (demo orgs only)
 
@@ -320,14 +322,16 @@ GET  /findings/{id} -> FindingSummary & {
   blast_radius_graph: {nodes, edges}, runtime: RuntimeDependencySummary,
   intent: IntentAssessment, intent_explanation, iac_mapping: IacMapping,
   patch_preview: PatchPreview | null, runbook_sh: str | null, rollback_preview: str | null,
-  pr: PullRequestSummary | null, dismissed_reason }
+  pr: PullRequestSummary | null, dismissed_reason, override_blocked_reason: str | null }
+     (override_blocked_reason is set when other Terraform still references the resource: no PR, no override)
 GET  /findings/{id}/telemetry?resolution=1h|6h -> {resource_id, window_days, series: [{metric, unit,
      points: [[iso, value], ...]}], stats: {metric: SeriesStats}, changepoints: ChangepointResult|null,
      reference_lines: [{metric, label, value}], markers: [{ts, label, kind: "changepoint"|"spike"}]}
 POST /findings/{id}/dismiss {reason}                       -> FindingSummary
 POST /findings/{id}/remediate {override_safety?: bool, override_reason?: str} -> {job_id}
      (override needed when status is blocked_safety or score < policy manual threshold, see FindingDetail
-      requires_override; 409 remediation_in_progress while one is already running)
+      requires_override; 409 remediation_in_progress while one is already running; 409 breaks_terraform
+      when override_blocked_reason is set)
 GET  /jobs/{job_id} -> Job = {id, kind: "scan"|"remediation"|"verification"|"demo_reset", status:
      "queued"|"running"|"completed"|"failed", current_step, progress_pct, steps: [{key, label,
      status: "pending"|"running"|"completed"|"failed", started_at, finished_at, detail}],

@@ -5,7 +5,7 @@
 # ("local" runner) when the hardened tf-validator container cannot be launched from inside compose.
 
 ARG PYTHON_VERSION=3.12
-ARG GO_VERSION=1.23
+ARG GO_VERSION=1.27
 ARG TERRAFORM_VERSION=1.17.2
 ARG TFLINT_VERSION=0.66.0
 ARG AWS_PROVIDER_VERSION=6.74.0

@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import delete
 
 from app.core.config import Settings, get_settings
+from app.core.errors import ApiError
 from app.core.security import hash_password_async
 from app.db.models import (
     CloudAccount,
@@ -43,6 +44,10 @@ def slugify(name: str) -> str:
 async def create_demo_workspace(settings: Settings | None = None) -> tuple[User, Organization, uuid.UUID]:
     """Provision a fresh demo org and start its first scan. Returns ``(user, org, scan_job_id)``."""
     settings = settings or get_settings()
+    if await active_demo_count() >= settings.demo_max_active:
+        await cleanup_expired_demos()
+        if await active_demo_count() >= settings.demo_max_active:
+            raise ApiError(503, "demo_capacity", "The live demo is at capacity; please try again in a few minutes")
     org_id, user_id = uuid.uuid4(), uuid.uuid4()
     suffix = secrets.token_hex(5)
     org = Organization(
@@ -107,6 +112,11 @@ async def run_reset_job(org_id: uuid.UUID, tracker: JobTracker, payload: dict[st
         add_audit(s, org_id=org_id, actor_type="system_worker", action="demo_reset")
     await tracker.update("resetting", "completed")
     return await scans.run_scan_job(org_id, tracker, {})
+
+
+async def active_demo_count() -> int:
+    now = now_utc()
+    return sum(1 for _, is_demo, expires in await list_org_refs() if is_demo and (expires is None or expires > now))
 
 
 async def cleanup_expired_demos() -> int:

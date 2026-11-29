@@ -350,11 +350,11 @@ def _eval_template(expr: TemplateExpr, scope: Scope, depth: int) -> Any:
     if all(isinstance(part, str) for part in parts):
         return "".join(part for part in parts if isinstance(part, str))
     merged: list[str | UnknownPart] = []
-    for part in parts:
-        if isinstance(part, str) and merged and isinstance(merged[-1], str):
-            merged[-1] = merged[-1] + part
+    for piece in parts:
+        if isinstance(piece, str) and merged and isinstance(merged[-1], str):
+            merged[-1] = merged[-1] + piece
         else:
-            merged.append(part)
+            merged.append(piece)
     return PartialStr(tuple(merged))
 
 

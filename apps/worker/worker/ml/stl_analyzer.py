@@ -47,7 +47,7 @@ def _empty(metric: str) -> SeriesStats:
 
 
 def clean_arrays(
-    timestamps: Sequence[datetime], values: Sequence[float]
+    timestamps: Sequence[datetime], values: Sequence[float] | np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (epoch seconds, values) sorted ascending with NaN/inf rows removed."""
     n = min(len(timestamps), len(values))
@@ -263,7 +263,7 @@ def analyze_series(
 
 
 def daily_buckets(
-    timestamps: Sequence[datetime], values: Sequence[float], *, how: str = "mean"
+    timestamps: Sequence[datetime], values: Sequence[float] | np.ndarray, *, how: str = "mean"
 ) -> tuple[list[datetime], np.ndarray]:
     """Aggregate to UTC calendar days (``mean`` | ``max`` | ``sum``); returns (day starts, values)."""
     t, v = clean_arrays(timestamps, values)

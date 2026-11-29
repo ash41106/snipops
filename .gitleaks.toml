@@ -1,0 +1,18 @@
+# Secret scanning (CI job "Secret scan"). Gitleaks' default rules, plus an allowlist for values that are
+# public on purpose. Keep it narrow: never allowlist application code or demo data wholesale.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Published development placeholders and test fixtures"
+paths = [
+  '''^apps/(api|worker)/tests/''',
+  '''^\.env\.example$''',
+]
+regexes = [
+  # Old development defaults; the server now refuses to start with them (see app/core/config.py).
+  '''dev-insecure-jwt-secret-change-me-please-0123456789''',
+  '''c25pcG9wcy1kZXYtb25seS1tYXN0ZXIta2V5LTAxMjM''',
+  '''snipops-dev-only-master-key-0123''',
+  '''change-me-to-a-long-random-secret-at-least-32-chars''',
+]

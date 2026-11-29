@@ -115,7 +115,7 @@ class DemoSandboxProvider(ICloudProvider):
             key = path.relative_to(root).as_posix()
             if not key.startswith(prefix):
                 continue
-            content = await asyncio.to_thread(lambda p=path: json.loads(p.read_text(encoding="utf-8")))
+            content = json.loads(await asyncio.to_thread(path.read_text, encoding="utf-8"))
             age = 6 if "/prod/" in key else 11
             out.append({"key": key, "last_modified": self._gen.floor_hour(self.now) - timedelta(days=age, hours=2), "content": content})
         return out

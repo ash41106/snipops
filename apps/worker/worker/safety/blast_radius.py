@@ -1081,19 +1081,19 @@ def _upstream_nodes(
                 f"watches {alarm.metric_name} ({alarm.state}){actions}",
                 "warning" if teardown and alarm.actions_enabled else "info",
             )
-        for group in network.security_groups:
+        for sg in network.security_groups:
             extras: list[str] = []
-            if group.referenced_by_groups:
-                extras.append(f"referenced by {len(group.referenced_by_groups)} SG")
-            if group.inbound_from_groups:
-                extras.append(f"inbound from {len(group.inbound_from_groups)} SG")
+            if sg.referenced_by_groups:
+                extras.append(f"referenced by {len(sg.referenced_by_groups)} SG")
+            if sg.inbound_from_groups:
+                extras.append(f"inbound from {len(sg.inbound_from_groups)} SG")
             add(
-                _slug(group.group_id),
+                _slug(sg.group_id),
                 {
-                    "label": f"{group.group_id} ({group.group_name})" if group.group_name else group.group_id,
+                    "label": f"{sg.group_id} ({sg.group_name})" if sg.group_name else sg.group_id,
                     "resourceType": "security_group",
-                    "inboundFromGroups": list(group.inbound_from_groups),
-                    "referencedByGroups": list(group.referenced_by_groups),
+                    "inboundFromGroups": list(sg.inbound_from_groups),
+                    "referencedByGroups": list(sg.referenced_by_groups),
                 },
                 "attached security group" + (f" ({', '.join(extras)})" if extras else ""),
                 "info",

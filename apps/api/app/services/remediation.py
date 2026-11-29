@@ -34,6 +34,14 @@ def needs_override(finding: WasteFinding, manual_threshold: float) -> bool:
     return finding.status == "blocked_safety" or round(finding.safety_score * 1000) < round(manual_threshold * 1000)
 
 
+def broken_references(finding: WasteFinding) -> str | None:
+    """Why no override can help: the teardown leaves other Terraform pointing at the resource."""
+    for item in finding.safety_breakdown or []:
+        if item.get("check") == "downstream_tf_refs" and item.get("blocking"):
+            return str(item.get("detail") or "Other Terraform still references this resource.")
+    return None
+
+
 async def authorize_remediation(
     session: AsyncSession,
     *,
@@ -68,6 +76,12 @@ async def authorize_remediation(
         raise conflict(
             "no_patch_plan",
             "This resource has no Terraform patch plan (unmanaged / ClickOps); use the Verified Ops Runbook.",
+        )
+    broken = broken_references(finding)
+    if broken:
+        raise conflict(
+            "breaks_terraform",
+            f"{broken} Remove or update those references first; an override cannot make this patch valid.",
         )
     if needs_override(finding, policy.min_safety_score_manual_pr):
         if role != "admin":
@@ -159,7 +173,11 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
         )
     except RemediationValidationError as exc:
         report = getattr(exc, "report", None)
-        diagnostics = report.model_dump(mode="json") if hasattr(report, "model_dump") else {"message": str(exc)}
+        diagnostics = (
+            report.model_dump(mode="json")
+            if report is not None and hasattr(report, "model_dump")
+            else {"message": str(exc)}
+        )
         raise JobFailure(f"Patch validation failed: {exc}", {"validation": diagnostics}) from exc
     except RemediationNotAllowedError as exc:
         raise JobFailure(f"Remediation not allowed: {exc}") from exc

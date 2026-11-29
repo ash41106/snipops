@@ -49,6 +49,35 @@ def _truncate(text: str, limit: int = OUTPUT_LIMIT) -> str:
     return data[: limit - 16].decode("utf-8", "ignore") + "\n...[truncated]"
 
 
+# The discard port on loopback: anything that honours a proxy fails here instead of reaching the network.
+BLACKHOLE_PROXY = "http://127.0.0.1:9"
+
+
+# ``terraform init`` errors that mean "this needs a module we refuse to download".
+_REMOTE_MODULE_ERRORS = (
+    "Error: Failed to download module",
+    "Error: Error accessing remote module registry",
+    "Error: Failed to retrieve available versions for module",
+)
+
+
+def offline_env() -> dict[str, str]:
+    """Environment for running Terraform over repository content, which is untrusted.
+
+    ``-plugin-dir`` pins providers but ``terraform init`` still downloads remote *modules*, so a module
+    source in a repo could make the worker call any address. Send HTTP(S) to a dead proxy and forbid
+    every git transport. Local modules are unaffected. This is not a sandbox: only the validator
+    container (``--network none``) removes the network itself.
+    """
+    proxies = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY")
+    env = {k: v for k, v in sanitized_env().items() if k.upper() not in proxies}
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        env[name] = env[name.lower()] = BLACKHOLE_PROXY
+    env["NO_PROXY"] = env["no_proxy"] = ""
+    env["GIT_ALLOW_PROTOCOL"] = "none"
+    return env
+
+
 def sanitized_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AWS_")}
     env.update({"TF_IN_AUTOMATION": "1", "CHECKPOINT_DISABLE": "1", "TF_INPUT": "0"})
@@ -133,7 +162,7 @@ def _docker_steps(workspace: Path, dirs: list[str], timeout: int) -> list[Valida
 
 
 def _local_steps(workspace: Path, dirs: list[str], timeout: int) -> list[ValidationStep]:
-    env = sanitized_env()
+    env = offline_env()
     terraform = resolve_binary("terraform")
     tflint = resolve_binary("tflint")
     if terraform is None:
@@ -157,7 +186,14 @@ def _local_steps(workspace: Path, dirs: list[str], timeout: int) -> list[Validat
         else:
             r = _run([terraform, "init", "-backend=false", "-input=false", "-no-color", f"-plugin-dir={mirror}"], mod, env, timeout)
             init_ok = r.code == 0
-            steps.append(_step("terraform_init", "passed" if init_ok else "failed", "local", r.ms, label + r.output))
+            if init_ok:
+                steps.append(_step("terraform_init", "passed", "local", r.ms, label + r.output))
+            elif any(error in r.output for error in _REMOTE_MODULE_ERRORS):
+                # Not a fault in the patch: report it as not run, never as passed.
+                note = "remote modules are not downloaded during validation; init skipped.\n"
+                steps.append(_step("terraform_init", "skipped", "local", r.ms, label + note + r.output))
+            else:
+                steps.append(_step("terraform_init", "failed", "local", r.ms, label + r.output))
         if init_ok:
             r = _run([terraform, "validate", "-no-color"], mod, env, timeout)
             steps.append(_step("terraform_validate", "passed" if r.code == 0 else "failed", "local", r.ms, label + r.output))

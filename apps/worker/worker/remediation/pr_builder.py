@@ -229,6 +229,8 @@ async def generate_summary(finding: EvaluatedFinding, resource: DiscoveredResour
         from worker.llm.client import get_llm_client  # lazy: optional dependency
 
         client = get_llm_client()
+        if client is None:
+            return None
         raw = await client.structured(
             system=(
                 "Write one short paragraph for a pull request description explaining this cloud cost "

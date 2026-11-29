@@ -16,12 +16,12 @@ env:
   TERRAFORM_VERSION: 1.17.2
   TFLINT_VERSION: v0.66.0
   PYTHON_VERSION: "3.12"
-  GO_VERSION: "1.23"
+  GO_VERSION: "1.27"
   NODE_VERSION: "22"
 
 jobs:
   python:
-    name: Python (ruff + pytest)
+    name: Python (ruff + mypy + pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -61,9 +61,13 @@ jobs:
       - name: Install packages
         run: |
           python -m pip install --upgrade pip
-          pip install -e "apps/worker[test]" -e "apps/api[test]" ruff
+          pip install -e "apps/worker[test]" -e "apps/api[test]" ruff==0.17.6 mypy==2.4.1
+      - name: Known vulnerabilities (pip-audit)
+        run: pip install pip-audit && pip-audit --skip-editable
       - name: Ruff
-        run: ruff check apps/worker apps/api infra/tf-validator
+        run: ruff check .
+      - name: Mypy
+        run: mypy apps/api/app apps/worker/worker
       - name: Worker tests
         run: pytest apps/worker/tests -q -m "not docker and not llm"
       - name: API tests (SQLite)
@@ -89,6 +93,8 @@ jobs:
           cache-dependency-path: packages/hcl-patcher/go.sum
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - name: Known vulnerabilities (govulncheck)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   web:
     name: Web (lint + typecheck + build)
@@ -107,9 +113,23 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - name: Known vulnerabilities (npm audit)
+        run: npm audit --omit=dev --audit-level=moderate
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm run build
+
+  secrets:
+    name: Secret scan (full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   terraform:
     name: Terraform & CloudFormation

@@ -115,7 +115,7 @@ def to_evaluated(f: WasteFinding) -> EvaluatedFinding:
     )
 
 
-def finding_query(org_id: uuid.UUID) -> Select[Any]:
+def finding_query(org_id: uuid.UUID) -> Select[WasteFinding, CloudResource, str]:
     """``(WasteFinding, CloudResource, aws_account_id)`` rows for one tenant."""
     return (
         select(WasteFinding, CloudResource, CloudAccount.account_id)
@@ -125,7 +125,7 @@ def finding_query(org_id: uuid.UUID) -> Select[Any]:
     )
 
 
-def pr_query(org_id: uuid.UUID) -> Select[Any]:
+def pr_query(org_id: uuid.UUID) -> Select[RemediationPR, WasteFinding, CloudResource, str | None]:
     """``(RemediationPR, WasteFinding, CloudResource, creator_email)`` rows for one tenant."""
     return (
         select(RemediationPR, WasteFinding, CloudResource, User.email)

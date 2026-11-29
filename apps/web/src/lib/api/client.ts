@@ -113,6 +113,8 @@ export const api = {
       apiFetch<Session>("/auth/register", json(body)),
     demoSession: () => apiFetch<Session>("/auth/demo-session", json({})),
     logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
+    changePassword: (current_password: string, new_password: string) =>
+      apiFetch<Session>("/auth/change-password", json({ current_password, new_password })),
   },
   demo: {
     reset: () => apiFetch<{ job_id: string }>("/demo/reset", json({})),

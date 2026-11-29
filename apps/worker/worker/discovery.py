@@ -11,6 +11,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 from worker.domain import HOURS_PER_MONTH, DiscoveredResource, Environment, ResourceType
@@ -403,17 +404,17 @@ async def _discover_region(
 
     volume_ids = {v.get("VolumeId", "") for v in vols}
     for v in vols:
-        add(f"volume {v.get('VolumeId')}", lambda v=v: _ebs(v, region, account_id, catalog))
+        add(f"volume {v.get('VolumeId')}", partial(_ebs, v, region, account_id, catalog))
     for i in _flatten(_flatten(ec2s, "Reservations"), "Instances"):
-        add(f"instance {i.get('InstanceId')}", lambda i=i: _ec2(i, region, account_id, catalog))
+        add(f"instance {i.get('InstanceId')}", partial(_ec2, i, region, account_id, catalog))
     for d in rdss:
-        add(f"db {d.get('DBInstanceIdentifier')}", lambda d=d: _rds(d, region, account_id, catalog))
+        add(f"db {d.get('DBInstanceIdentifier')}", partial(_rds, d, region, account_id, catalog))
     for n in nats:
-        add(f"nat {n.get('NatGatewayId')}", lambda n=n: _nat(n, region, account_id, catalog))
+        add(f"nat {n.get('NatGatewayId')}", partial(_nat, n, region, account_id, catalog))
     for e in eips:
-        add(f"eip {e.get('AllocationId')}", lambda e=e: _eip(e, region, account_id, catalog))
+        add(f"eip {e.get('AllocationId')}", partial(_eip, e, region, account_id, catalog))
     for s in snaps:
-        add(f"snapshot {s.get('SnapshotId')}", lambda s=s: _snapshot(s, region, account_id, catalog, volume_ids))
+        add(f"snapshot {s.get('SnapshotId')}", partial(_snapshot, s, region, account_id, catalog, volume_ids))
     return out
 
 

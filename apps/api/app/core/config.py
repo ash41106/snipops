@@ -30,7 +30,10 @@ def _default_database_url() -> str:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SNIPOPS_", env_file=".env", extra="ignore")
+    # The repository .env first, then one in the working directory (later files win).
+    model_config = SettingsConfigDict(
+        env_prefix="SNIPOPS_", env_file=(str(REPO_ROOT / ".env"), ".env"), extra="ignore"
+    )
 
     database_url: str = Field(default_factory=_default_database_url)
     migration_database_url: str | None = None
@@ -45,12 +48,18 @@ class Settings(BaseSettings):
     demo_data_dir: str = str(REPO_ROOT / "demo-data")
     sandbox_root: str | None = None
     demo_ttl_hours: int = 24
+    # Live demo workspaces at once (about 3 MB each); further visitors get a 503.
+    demo_max_active: int = 300
     run_migrations_on_startup: bool = True
     rate_limit_enabled: bool = True
+    # auto = Redis in celery mode (several processes), memory otherwise.
+    rate_limit_backend: Literal["auto", "memory", "redis"] = "auto"
     auth_rate_limit_per_minute: int = 20
     api_rate_limit_per_minute: int = 600
-    # Per e-mail address, so rotating client addresses does not allow unlimited password guesses.
+    # Password attempts per account: tight from one client address (so one stranger cannot lock the
+    # owner out), looser across all addresses (so rotating them does not allow unlimited guesses).
     auth_account_limit_per_15_min: int = 10
+    auth_account_global_limit_per_15_min: int = 100
     # Across all clients: caps anonymous creation of organizations and demo scans.
     register_global_limit_per_minute: int = 60
     demo_global_limit_per_minute: int = 30

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -124,3 +126,45 @@ def test_native_steps_real_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     rep = tv.validate_workspace_sync(_repo(tmp_path), ["envs/prod/main.tf"])
     native = {s.name: s.status for s in rep.steps if s.runner == "native"}
     assert native["terraform_fmt"] == "passed" and native["hcl_syntax"] == "passed"
+
+
+@needs_tf
+def test_validation_never_fetches_remote_modules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A module source in an untrusted repo must not make the worker call out."""
+    hits: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            hits.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setattr(tv, "docker_available", lambda: False)
+        monkeypatch.setattr(tv, "tf_providers_mirror", lambda: tmp_path)
+        source = f"git::http://127.0.0.1:{server.server_port}/mod.git"
+        report = tv.validate_workspace_sync(
+            _repo(tmp_path, f'module "x" {{\n  source = "{source}"\n}}\n'), ["envs/prod/main.tf"]
+        )
+    finally:
+        server.shutdown()
+    assert hits == []
+    # Reported as not run (never as passed); the patch can still pass the native checks.
+    by_name = {s.name: s for s in report.steps if s.runner == "local"}
+    assert by_name["terraform_init"].status == by_name["terraform_validate"].status == "skipped"
+    assert "not downloaded" in by_name["terraform_init"].output
+
+
+def test_offline_env_blocks_proxies_and_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://corp-proxy:3128")
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "x")
+    env = tv.offline_env()
+    assert env["HTTPS_PROXY"] == env["https_proxy"] == env["HTTP_PROXY"] == tv.BLACKHOLE_PROXY
+    assert env["NO_PROXY"] == "" and env["GIT_ALLOW_PROTOCOL"] == "none"
+    assert "AWS_SECRET_ACCESS_KEY" not in env

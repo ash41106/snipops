@@ -17,9 +17,9 @@ import argparse
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -219,8 +219,8 @@ def _private_ip(rid: str, subnet_octet: int) -> str:
 
 def floor_hour(now: datetime) -> datetime:
     if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
-    return now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        now = now.replace(tzinfo=UTC)
+    return now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 
 def _tags(d: dict[str, str]) -> list[dict[str, str]]:
@@ -328,7 +328,7 @@ class _Clock:
     dom: np.ndarray
 
     @staticmethod
-    def make(end: datetime) -> "_Clock":
+    def make(end: datetime) -> _Clock:
         times = [end - timedelta(hours=POINTS - 1 - i) for i in range(POINTS)]
         return _Clock(times, np.array([t.hour for t in times]), np.array([t.weekday() for t in times]), np.array([t.day for t in times]))
 
@@ -445,15 +445,15 @@ class MetricFactory:
 def _aggregate(times: list[datetime], values: np.ndarray, metric: str, start: datetime, end: datetime, period: int) -> list[tuple[datetime, float]]:
     out: list[tuple[datetime, float]] = []
     if period <= 3600:
-        return [(t, float(v)) for t, v in zip(times, values) if start <= t <= end]
+        return [(t, float(v)) for t, v in zip(times, values, strict=False) if start <= t <= end]
     buckets: dict[int, list[float]] = {}
-    for t, v in zip(times, values):
+    for t, v in zip(times, values, strict=False):
         if start <= t <= end:
             buckets.setdefault(int(t.timestamp()) // period * period, []).append(float(v))
     use_sum = metric in _SUM_METRICS
     for b in sorted(buckets):
         vals = buckets[b]
-        out.append((datetime.fromtimestamp(b, tz=timezone.utc), float(sum(vals)) if use_sum else float(sum(vals) / len(vals))))
+        out.append((datetime.fromtimestamp(b, tz=UTC), float(sum(vals)) if use_sum else float(sum(vals) / len(vals))))
     return out
 
 
@@ -493,7 +493,7 @@ class DemoWorld:
         arr = self._metrics[rid].get((namespace, metric_name))
         if arr is None:
             return []
-        utc = timezone.utc
+        utc = UTC
         s = start if start.tzinfo else start.replace(tzinfo=utc)
         en = end if end.tzinfo else end.replace(tzinfo=utc)
         return _aggregate(ck.times, arr, metric_name, s, en, max(int(period), 3600))
@@ -641,7 +641,7 @@ def _dev_tf_skip(e: dict[str, Any]) -> bool:
 
 def build_world(now: datetime | None = None) -> DemoWorld:
     """Build the full demo world for ``now`` (default: current UTC time)."""
-    now = floor_hour(now or datetime.now(timezone.utc))
+    now = floor_hour(now or datetime.now(UTC))
     w = DemoWorld(now=now)
     for r in REGIONS:
         for attr in ("volumes", "instances", "rds", "nats", "addresses", "snapshots"):
@@ -689,7 +689,7 @@ def build_world(now: datetime | None = None) -> DemoWorld:
             allocation = next(x["resource_id"] for x in ROSTER if x.get("nat") == e["key"])
             w.nats[region].append({"NatGatewayId": rid, "State": "available", "SubnetId": e["subnet"], "VpcId": e["vpc"], "CreateTime": created,
                                    "ConnectivityType": "public", "NatGatewayAddresses": [{"AllocationId": allocation, "PublicIp": _fake_ip(allocation),
-                                                                                         "PrivateIp": "10.%d.0.%d" % (20 + int(rid[-1]), 10 + int(rid[-1])),
+                                                                                         "PrivateIp": f"10.{20 + int(rid[-1])}.0.{10 + int(rid[-1])}",
                                                                                          "NetworkInterfaceId": "eni-" + _digest("nateni", rid).hex()[:17]}],
                                    "Tags": _tags(w._std_tags(e, e["name"]))})
         elif k == "ebs":
@@ -717,7 +717,7 @@ def build_world(now: datetime | None = None) -> DemoWorld:
             if e["nat"]:
                 n = BY_KEY[e["nat"]]
                 addr.update({"AssociationId": "eipassoc-" + rid[-12:], "NetworkInterfaceId": "eni-" + _digest("nateni", n["resource_id"]).hex()[:17],
-                             "NetworkInterfaceOwnerId": ACCOUNT_ID, "PrivateIpAddress": "10.%d.0.%d" % (20 + int(n["resource_id"][-1]), 10 + int(n["resource_id"][-1]))})
+                             "NetworkInterfaceOwnerId": ACCOUNT_ID, "PrivateIpAddress": f"10.{20 + int(n['resource_id'][-1])}.0.{10 + int(n['resource_id'][-1])}"})
             w.addresses[region].append(addr)
         else:
             tg = {"Name": e["name"], "Environment": e["env"]} if e["env"] != "unknown" else {"Name": e["name"]}
@@ -778,7 +778,7 @@ def _applied_factor(rid: str, day: date, applied: dict[str, dict[str, Any]] | No
 def cost_rows(resource_id: str, start: datetime, end: datetime, applied_changes: dict[str, dict[str, Any]] | None = None,
               now: datetime | None = None) -> list[dict[str, Any]]:
     """Daily Cost-Explorer-style rows (``end`` exclusive). ``"*"`` = account totals grouped by service."""
-    today = (now or datetime.now(timezone.utc)).date()
+    today = (now or datetime.now(UTC)).date()
     rows: list[dict[str, Any]] = []
     days = _day_range(start, end)
     if resource_id == "*":
@@ -955,7 +955,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--write-tfstate", action="store_true")
     ap.add_argument("--now", help="ISO timestamp (default: current time)")
     a = ap.parse_args(argv)
-    now = datetime.fromisoformat(a.now).astimezone(timezone.utc) if a.now else None
+    now = datetime.fromisoformat(a.now).astimezone(UTC) if a.now else None
     if a.write_tfstate:
         for p in write_tfstate():
             print("wrote", p)

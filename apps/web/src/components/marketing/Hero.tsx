@@ -68,14 +68,14 @@ const STATS = [
     key: "perm",
     tone: "rose",
     label: "write permissions — read-only IAM; every change ships as a PR you merge",
-    detail: "SnipOps can read telemetry and billing, never modify infrastructure. Changes arrive as a GitHub pull request, validated in an air-gapped sandbox, and a human merges.",
+    detail: "SnipOps can read telemetry and billing, never modify infrastructure. Changes arrive as a GitHub pull request, validated offline, and a human merges.",
     n: 0, prefix: "", suffix: "", dp: 0,
   },
   {
     key: "gate",
     tone: "cream",
     label: "minimum safety score before any PR is drafted",
-    detail: "Static and runtime blast radius are scored together. Below 0.85 the circuit breaker holds and the finding becomes an advisory, not a patch.",
+    detail: "Static and runtime blast radius are scored together. Below 0.85 the circuit breaker holds: no patch unless an admin overrides it with a recorded reason.",
     n: 0.85, prefix: "", suffix: "", dp: 2,
   },
 ];
