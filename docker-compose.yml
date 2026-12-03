@@ -3,7 +3,7 @@
 #   cp .env.example .env   # then set real secrets
 #   docker compose up --build
 #
-# Web: http://localhost:3000   API: http://localhost:8000/api/v1/health
+# Web: http://localhost:3000 (set WEB_PORT if taken)   API: http://localhost:8000/api/v1/health
 # Build the hardened validator image separately (used by tf_validator.py when Docker is reachable):
 #   docker build -t snipops/tf-validator:1.17.2 infra/tf-validator
 
@@ -18,8 +18,8 @@ x-app-env: &app-env
   SNIPOPS_JWT_SECRET: ${SNIPOPS_JWT_SECRET:?set SNIPOPS_JWT_SECRET in .env}
   SNIPOPS_ENCRYPTION_KEY: ${SNIPOPS_ENCRYPTION_KEY:?set SNIPOPS_ENCRYPTION_KEY in .env}
   SNIPOPS_COOKIE_SECURE: ${SNIPOPS_COOKIE_SECURE:-false}
-  SNIPOPS_CORS_ORIGINS: ${SNIPOPS_CORS_ORIGINS:-http://localhost:3000}
-  SNIPOPS_PUBLIC_WEB_URL: ${SNIPOPS_PUBLIC_WEB_URL:-http://localhost:3000}
+  SNIPOPS_CORS_ORIGINS: ${SNIPOPS_CORS_ORIGINS:-http://localhost:${WEB_PORT:-3000}}
+  SNIPOPS_PUBLIC_WEB_URL: ${SNIPOPS_PUBLIC_WEB_URL:-http://localhost:${WEB_PORT:-3000}}
   SNIPOPS_SNIPOPS_AWS_ACCOUNT_ID: ${SNIPOPS_SNIPOPS_AWS_ACCOUNT_ID:-123456789012}
   SNIPOPS_GITHUB_APP_ID: ${SNIPOPS_GITHUB_APP_ID:-}
   SNIPOPS_GITHUB_APP_PRIVATE_KEY: ${SNIPOPS_GITHUB_APP_PRIVATE_KEY:-}
@@ -150,7 +150,7 @@ services:
     networks:
       default:
         ipv4_address: 172.31.250.10
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
     depends_on:
       api: { condition: service_healthy }
 

@@ -376,7 +376,8 @@ POST /git-connections {installation_id, grant, repo_full_name, default_branch?, 
 GET  /git-connections -> {items: [GitConnection], total}
 
 POST /webhooks/github  (X-Hub-Signature-256 HMAC verified; pull_request events)
-GET  /health -> {status: "ok", db: "ok", mode: "inline"|"celery", version}
+GET  /health -> {status: "ok"|"degraded", db: "ok"|"error", redis?: "ok"|"error" (celery mode only), mode: "inline"|"celery", version}
+     503 when degraded
 ```
 
 ---

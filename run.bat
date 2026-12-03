@@ -64,11 +64,15 @@ exit /b 0
 :start
 call :setup || exit /b 1
 if not defined SNIPOPS_TASK_MODE set "SNIPOPS_TASK_MODE=inline"
-echo Starting API on http://127.0.0.1:8000 and web on http://localhost:3000
+rem 3100 by default: 3000 is often taken. Override with: set WEB_PORT=nnnn
+if not defined WEB_PORT set "WEB_PORT=3100"
+if not defined SNIPOPS_CORS_ORIGINS set "SNIPOPS_CORS_ORIGINS=http://localhost:%WEB_PORT%"
+if not defined SNIPOPS_PUBLIC_WEB_URL set "SNIPOPS_PUBLIC_WEB_URL=http://localhost:%WEB_PORT%"
+echo Starting API on http://127.0.0.1:8000 and web on http://localhost:%WEB_PORT%
 start "SnipOps API" cmd /k ""%PY%" -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
-start "SnipOps Web" /d "%~dp0apps\web" cmd /k "npm run dev"
+start "SnipOps Web" /d "%~dp0apps\web" cmd /k "npm run dev -- -p %WEB_PORT%"
 timeout /t 8 /nobreak >nul
-start "" http://localhost:3000
+start "" http://localhost:%WEB_PORT%
 echo Close the "SnipOps API" and "SnipOps Web" windows to stop.
 exit /b 0
 

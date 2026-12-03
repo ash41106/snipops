@@ -15,7 +15,7 @@
 | Live AWS provider, IAM templates | ⚠️ stub-tested only | never run against a real AWS account |
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
 | Docker Compose stack | ✅ verified (isolated copy) | 12.5 s demo scan; all 22 remediable demo findings opened a PR with every validation step passing |
-| CI workflow | ⚠️ red on `a9709eb` | fixes in 4c verified locally; GitHub result not yet checked |
+| CI workflow | ✅ green on GitHub | CI #19 and Docker images #19, commit `32a481a` |
 | Postgres row-level security | ✅ verified on PostgreSQL 16 | 8 isolation tests + the whole API suite run as the restricted `snipops_app` role |
 
 Legend: ✅ done & verified · ⚠️ needs attention
@@ -24,7 +24,7 @@ Legend: ✅ done & verified · ⚠️ needs attention
 
 | Command | What it does |
 |---|---|
-| `run.bat` | Installs anything missing, rebuilds `hcl-patcher`, starts API (:8000) and web (:3000), opens the browser |
+| `run.bat` | Installs anything missing, rebuilds `hcl-patcher`, starts API (:8000) and web (:3100, `WEB_PORT`), opens the browser |
 | `run.bat setup` | Install and build only (verified) |
 | `run.bat check` | Report what is installed (verified) |
 | `run.bat test` | pytest (worker + API), `go test`, web type check |
@@ -47,7 +47,7 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 ## 4. Next steps (ordered)
 
-1. Check both workflows go green after the CI fixes (section 4c).
+1. CI is green as of `32a481a`; continue with the items below.
 2. Real AWS + GitHub App trial. Demo orgs always use the simulated repo, so this needs a registered org with its
    own AWS account.
 3. Public hosted demo (HTTPS, real secrets).
@@ -90,7 +90,7 @@ Round 1 (committed, `6bf036f`):
 * Slack host allow-list; CSV escaping; body and input size limits; security headers; no public default secrets.
 * UI fixes: mobile layout, OG image, robots/sitemap, labels, contrast.
 
-Round 2 (uncommitted):
+Round 2 (committed, `a9709eb`):
 
 * **Terraform validation fetched remote modules** named in a repo (outbound requests to any address). Blocked.
 * **Marketing claims corrected**: air-gapped `--network none`, "zero source retention", "only minimal HCL goes to
@@ -111,6 +111,24 @@ Round 2 (uncommitted):
 * Verified locally: ruff, mypy, pytest (API on PostgreSQL 16: 57 passed), go vet/test, govulncheck, npm audit,
   lint, type check, web build, pip-audit (local venv), Terraform, tflint, cfn-lint, all four image builds,
   compose config. Not run: `go test -race`, the pull-request-only validator smoke test.
+
+## 4d. Real AWS + GitHub trial (started 2026-12-03)
+
+* Done: IAM user `snipops-platform` (assume-role only), GitHub App `snipops-trial-ash` (webhook off), values in
+  `.env`, stack on web :3100 / database :5433. GitHub accepts the App ID + key; AWS accepts the access key.
+* Done: CloudFormation stack `snipops-readonly` (eu-north-1) created and the real AWS role verified in onboarding.
+* Done: GitHub App installed on `snipops-trial` only and the repository connected (branch `main`, root `.`).
+* Done: first scan of the real account completed (17 s, 0 resources, 0 findings). Warning:
+  `ce:GetCostAndUsage` AccessDenied although the role allows it (likely Cost Explorer not yet enabled).
+* Incident: the first scan click returned 500 because a stale Redis container (28 Nov) had no `redis` network
+  name. Fixed with `docker compose up -d --force-recreate --no-deps redis`.
+* Fixed: `/api/v1/health` pings Redis in celery mode and returns 503 `degraded` when it is
+  unreachable; checked on the stack by stopping Redis. Tests no longer pick up GitHub App values from `.env`.
+  API tests on SQLite: 52 passed, 8 skipped (PostgreSQL not rerun).
+* Follow-up: starting a scan while Redis is down still ends in a bare 500; it should fail fast with a 503.
+* Pending: test resources (CloudShell was blocked by AWS new-account verification), `TfStateBucket` stack
+  update, scan with resources, webhook (Cloudflare quick tunnel refused with 429).
+* `WEB_PORT` sets the web port in compose and `run.bat` (default 3100 there).
 
 ## 5. Open decisions for the owner
 

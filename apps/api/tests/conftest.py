@@ -58,8 +58,11 @@ os.environ.update(
         "SNIPOPS_SANDBOX_ROOT": str(_DB_DIR / "sandbox"),
     }
 )
-for _var in ("ANTHROPIC_API_KEY", "SNIPOPS_ANTHROPIC_API_KEY", "SNIPOPS_GITHUB_APP_ID", "SNIPOPS_GITHUB_APP_PRIVATE_KEY"):
+for _var in ("ANTHROPIC_API_KEY", "SNIPOPS_ANTHROPIC_API_KEY"):
     os.environ.pop(_var, None)
+# Empty, not removed: an unset variable would be filled from a developer's .env with real GitHub App credentials.
+for _var in ("APP_ID", "APP_PRIVATE_KEY", "CLIENT_ID", "CLIENT_SECRET"):
+    os.environ[f"SNIPOPS_GITHUB_{_var}"] = ""
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

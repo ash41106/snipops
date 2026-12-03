@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.core.broker import ping_redis
 from app.core.config import VERSION, Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.http import BodyLimitMiddleware, SecurityHeadersMiddleware
@@ -116,9 +117,18 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         except Exception as exc:
             logger.warning("health check: database unavailable (%s)", type(exc).__name__)
             db_status = "error"
-        body: dict[str, Any] = {"status": "ok" if db_status == "ok" else "degraded", "db": db_status,
+        checks = {"db": db_status}
+        if cfg.task_mode == "celery":  # inline mode runs jobs in this process and needs no Redis
+            try:
+                await ping_redis(cfg.redis_url)
+                checks["redis"] = "ok"
+            except Exception as exc:
+                logger.warning("health check: Redis unavailable (%s)", type(exc).__name__)
+                checks["redis"] = "error"
+        healthy = all(value == "ok" for value in checks.values())
+        body: dict[str, Any] = {"status": "ok" if healthy else "degraded", **checks,
                                 "mode": cfg.task_mode, "version": VERSION}
-        return JSONResponse(body, status_code=200 if db_status == "ok" else 503)
+        return JSONResponse(body, status_code=200 if healthy else 503)
 
     for module in (auth, analytics, findings, jobs, prs, settings, connections, webhooks):
         api.include_router(module.router)

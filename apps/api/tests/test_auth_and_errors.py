@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import httpx
+import pytest
+from app import main
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 
@@ -13,6 +15,33 @@ async def test_health(client: httpx.AsyncClient) -> None:
     body = resp.json()
     assert body["status"] == "ok" and body["db"] == "ok" and body["mode"] == "inline"
     assert body["version"]
+    assert "redis" not in body  # inline mode does not use it
+
+
+@pytest.mark.parametrize("url", ["redis://127.0.0.1:1/0", "redis://redis.invalid:6379/0"])
+async def test_health_reports_unreachable_redis(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setattr(get_settings(), "task_mode", "celery")
+    monkeypatch.setattr(get_settings(), "redis_url", url)
+
+    resp = await client.get("/health")
+
+    assert resp.status_code == 503
+    body = resp.json()
+    assert body["status"] == "degraded" and body["redis"] == "error" and body["db"] == "ok"
+
+
+async def test_health_reports_reachable_redis(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def answers(_: str) -> None:
+        return None
+
+    monkeypatch.setattr(get_settings(), "task_mode", "celery")
+    monkeypatch.setattr(main, "ping_redis", answers)
+
+    resp = await client.get("/health")
+
+    assert resp.status_code == 200 and resp.json()["redis"] == "ok"
 
 
 async def test_register_login_me_logout(client: httpx.AsyncClient) -> None:
