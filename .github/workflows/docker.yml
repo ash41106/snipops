@@ -90,4 +90,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           cp .env.example .env
+          # .env.example leaves the secrets blank on purpose; use throwaway values to check the file.
+          export SNIPOPS_JWT_SECRET="$(openssl rand -hex 32)"
+          export SNIPOPS_ENCRYPTION_KEY="$(openssl rand -base64 32)"
           docker compose config --quiet

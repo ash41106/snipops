@@ -1,13 +1,13 @@
 # SnipOps — Progress & Handover
 
 > Living document: what is built, what is verified, what is left, and how to pick the work up.
-> Last updated: 2026-11-29 (second round of fixes verified, **not committed yet**; real AWS/GitHub still unverified).
+> Last updated: 2026-12-03 (CI fixes verified locally, real AWS/GitHub still unverified).
 
 ## 1. Where things stand
 
 | Area | Status | Evidence |
 |---|---|---|
-| Engines: pricing, ML, detectors, IaC mapping, safety, remediation, ledger | ✅ verified | worker + API suites together: 289 passed, 8 skipped |
+| Engines: pricing, ML, detectors, IaC mapping, safety, remediation, ledger | ✅ verified | 2026-12-03: worker 240 passed; API 49 passed, 8 skipped on SQLite |
 | Go `hcl-patcher` | ✅ verified | `go test` passes |
 | API + task runners | ✅ verified | 57 API tests incl. the full demo flow, on SQLite and on PostgreSQL with RLS |
 | Web: landing, security, auth, dashboard, findings, PRs, ledger, onboarding, settings | ✅ verified in a browser | against the Docker stack: no console or CSP errors, axe clean |
@@ -15,7 +15,7 @@
 | Live AWS provider, IAM templates | ⚠️ stub-tested only | never run against a real AWS account |
 | GitHub App provider | ⚠️ mock-tested only | no real app registered |
 | Docker Compose stack | ✅ verified (isolated copy) | 12.5 s demo scan; all 22 remediable demo findings opened a PR with every validation step passing |
-| CI workflow | ⚠️ new steps never run | last green run was #9 (commit 533508c); mypy, audits, govulncheck and secret scan were added since |
+| CI workflow | ⚠️ red on `a9709eb` | fixes in 4c verified locally; GitHub result not yet checked |
 | Postgres row-level security | ✅ verified on PostgreSQL 16 | 8 isolation tests + the whole API suite run as the restricted `snipops_app` role |
 
 Legend: ✅ done & verified · ⚠️ needs attention
@@ -47,7 +47,7 @@ Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of fr
 
 ## 4. Next steps (ordered)
 
-1. Commit this round, push, and watch the first CI run with the new steps.
+1. Check both workflows go green after the CI fixes (section 4c).
 2. Real AWS + GitHub App trial. Demo orgs always use the simulated repo, so this needs a registered org with its
    own AWS account.
 3. Public hosted demo (HTTPS, real secrets).
@@ -60,8 +60,8 @@ started before these fixes needs `docker compose down && docker compose up -d --
 
 ## 4a. Known issues / follow-ups
 
-* Dependency scan of the Go module and a secret scan of the git history have **not been run**; they exist only as CI
-  steps. govulncheck is unpinned (`@latest`).
+* A full-history gitleaks scan reports 2 hits in `demo-data/seed_generator.py` (commits `a92e137`, `d7be0cf`):
+  a made-up target group id in demo data. govulncheck is unpinned (`@latest`).
 * Default Terraform validation ("local" runner) blocks remote module downloads with a dead proxy and no git
   transports. This is not a sandbox (loopback is not covered); the `--network none` validator container is.
   Repos with remote modules get `terraform init/validate` reported as skipped and rely on fmt and the native checks.
@@ -102,6 +102,15 @@ Round 2 (uncommitted):
 * Per-request nonce CSP (no inline-script allowance).
 * No override button where a teardown would break Terraform (`409 breaks_terraform`).
 * Go 1.23 (no longer supported) → 1.27 in Dockerfiles and CI; mypy and ruff clean and enforced in CI.
+
+## 4c. CI fixes, 2026-12-03
+
+* `golang.org/x/text` 0.25.0 → 0.39.0 (GO-2026-5970); `go.mod` now requires Go 1.25.
+* `cross-spawn` lock entry updated (`npm audit fix`).
+* `docker.yml` compose check supplies throwaway secrets, since `.env.example` leaves them blank.
+* Verified locally: ruff, mypy, pytest (API on PostgreSQL 16: 57 passed), go vet/test, govulncheck, npm audit,
+  lint, type check, web build, pip-audit (local venv), Terraform, tflint, cfn-lint, all four image builds,
+  compose config. Not run: `go test -race`, the pull-request-only validator smoke test.
 
 ## 5. Open decisions for the owner
 
