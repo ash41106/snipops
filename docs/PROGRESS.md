@@ -136,8 +136,22 @@ Round 2 (committed, `a9709eb`):
   Fixed: regions can now be edited on Onboarding (`PATCH /cloud-accounts/{id}`, admin only); the scan popup says
   "No waste, yet." when a scan finds nothing; after a scan the dashboard empty state explains the age rules
   instead of asking for a first scan.
-* Pending: `TfStateBucket` stack
-  update, scan with resources, webhook (Cloudflare quick tunnel refused with 429).
+* Done 2026-12-10: Terraform test. `snipops-trial` keeps one gp2 volume (`vol-0cca795926a7435a2`, us-east-1, 20 GiB),
+  applied from CloudShell with state in `snipops-trial-tfstate-135080595996` (`trial/terraform.tfstate`); stack
+  `snipops-readonly` updated with `TfStateBucket`. Account `tf_state_bucket` and org min savings ($0, trial only) set
+  in the database. Scan: gp2_to_gp3 finding, $0.40/mo, safety 1.000, Tier 1 `main.tf` via tfstate.
+* Bug: the Quick Wins table rounds savings to whole dollars, so $0.40 shows as "$0".
+* Fixed 2026-12-10: "Open verified PR" failed with `terraform_init` because the repo pins `hashicorp/aws ~> 5.0` and
+  the offline mirror held only 6.74.0. Both images now mirror 5.100.0 too, and an init that fails only because a
+  provider version is missing is reported as skipped (like remote modules), not failed.
+* Webhook: secret set in `.env`; cloudflared (`.tools/cloudflared`) quick tunnel to the API on :8000 worked this
+  time. The URL changes on every tunnel restart.
+* Done 2026-12-10: PR `ash41106/snipops-trial#1` opened from the real finding (validated, rollback.sh attached).
+* Bugs seen on it: the PR title reads "snipops-trial-volume 20 → gp3 (−$0/mo)" (should say gp2 and $0.40), and
+  "Predicted savings / mo" shows $0 (whole-dollar rounding again).
+* Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
+  SnipOps logged `pr_merged` and the finding is now `merged`. Savings verification against Cost Explorer is still to
+  check, and only means something once someone runs `terraform apply` (SnipOps never applies).
 * `WEB_PORT` sets the web port in compose and `run.bat` (default 3100 there).
 
 ## 5. Open decisions for the owner

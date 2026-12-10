@@ -60,6 +60,13 @@ _REMOTE_MODULE_ERRORS = (
     "Error: Failed to retrieve available versions for module",
 )
 
+# ``terraform init`` errors that mean "the repo asks for a provider version the offline mirror lacks".
+_PROVIDER_UNAVAILABLE_ERRORS = (
+    "Error: Failed to query available provider packages",
+    "Error: Failed to install provider",
+    "Error: Incompatible provider version",
+)
+
 
 def offline_env() -> dict[str, str]:
     """Environment for running Terraform over repository content, which is untrusted.
@@ -191,6 +198,10 @@ def _local_steps(workspace: Path, dirs: list[str], timeout: int) -> list[Validat
             elif any(error in r.output for error in _REMOTE_MODULE_ERRORS):
                 # Not a fault in the patch: report it as not run, never as passed.
                 note = "remote modules are not downloaded during validation; init skipped.\n"
+                steps.append(_step("terraform_init", "skipped", "local", r.ms, label + note + r.output))
+            elif any(error in r.output for error in _PROVIDER_UNAVAILABLE_ERRORS):
+                # The repo pins a provider the offline mirror does not hold: also not a fault in the patch.
+                note = "the required provider version is not in the offline mirror; init skipped.\n"
                 steps.append(_step("terraform_init", "skipped", "local", r.ms, label + note + r.output))
             else:
                 steps.append(_step("terraform_init", "failed", "local", r.ms, label + r.output))

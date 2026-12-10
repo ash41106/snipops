@@ -27,6 +27,17 @@ STEP_TIMEOUT_S = int(os.environ.get("TF_VALIDATOR_STEP_TIMEOUT", "25"))
 OUTPUT_LIMIT = 8 * 1024
 
 
+
+# ``terraform init`` errors that are not a fault in the patch (kept in step with worker/remediation/tf_validator.py).
+NOT_A_PATCH_FAULT = (
+    "Error: Failed to download module",
+    "Error: Error accessing remote module registry",
+    "Error: Failed to retrieve available versions for module",
+    "Error: Failed to query available provider packages",
+    "Error: Failed to install provider",
+    "Error: Incompatible provider version",
+)
+
 def run(argv: list[str], cwd: Path) -> tuple[int, str, int]:
     start = time.monotonic()
     try:
@@ -72,7 +83,14 @@ def main() -> int:
 
     code, out, ms = run(["terraform", "init", "-backend=false", "-input=false", "-no-color"], mod)
     init_ok = code == 0
-    steps.append(step("terraform_init", "passed" if init_ok else "failed", out, ms))
+    if init_ok:
+        steps.append(step("terraform_init", "passed", out, ms))
+    elif any(e in out for e in NOT_A_PATCH_FAULT):
+        # A remote module or a provider version the offline mirror lacks: report "not run", never "passed".
+        steps.append(step("terraform_init", "skipped", "init needs something this offline runner does not hold; "
+                          "init skipped.\n" + out, ms))
+    else:
+        steps.append(step("terraform_init", "failed", out, ms))
 
     if init_ok:
         code, out, ms = run(["terraform", "validate", "-no-color"], mod)

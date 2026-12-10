@@ -9,11 +9,14 @@ ARG ALPINE_VERSION=3.22
 ARG TERRAFORM_VERSION=1.17.2
 ARG TFLINT_VERSION=0.66.0
 ARG AWS_PROVIDER_VERSION=6.74.0
+# Many repos still pin the 5.x provider (~> 5.0); mirror its last release too.
+ARG AWS_PROVIDER_VERSION_V5=5.100.0
 
 FROM alpine:${ALPINE_VERSION} AS fetch
 ARG TERRAFORM_VERSION
 ARG TFLINT_VERSION
 ARG AWS_PROVIDER_VERSION
+ARG AWS_PROVIDER_VERSION_V5
 ARG TARGETARCH=amd64
 RUN apk add --no-cache curl unzip coreutils
 WORKDIR /dl
@@ -33,7 +36,11 @@ RUN set -eu; \
 RUN set -eu; mkdir -p /mirror-src; \
     printf 'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "%s"\n    }\n    random = { source = "hashicorp/random" }\n    null = { source = "hashicorp/null" }\n    tls = { source = "hashicorp/tls" }\n    local = { source = "hashicorp/local" }\n    archive = { source = "hashicorp/archive" }\n  }\n}\n' \
       "${AWS_PROVIDER_VERSION}" > /mirror-src/main.tf; \
-    cd /mirror-src && /dl/terraform providers mirror -platform=linux_${TARGETARCH} /providers
+    cd /mirror-src && /dl/terraform providers mirror -platform=linux_${TARGETARCH} /providers; \
+    mkdir -p /mirror-v5; \
+    printf 'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "%s"\n    }\n  }\n}\n' \
+      "${AWS_PROVIDER_VERSION_V5}" > /mirror-v5/main.tf; \
+    cd /mirror-v5 && /dl/terraform providers mirror -platform=linux_${TARGETARCH} /providers
 
 FROM alpine:${ALPINE_VERSION}
 ARG TERRAFORM_VERSION

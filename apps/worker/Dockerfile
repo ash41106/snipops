@@ -9,6 +9,8 @@ ARG GO_VERSION=1.27
 ARG TERRAFORM_VERSION=1.17.2
 ARG TFLINT_VERSION=0.66.0
 ARG AWS_PROVIDER_VERSION=6.74.0
+# Many repos still pin the 5.x provider (~> 5.0); mirror its last release too.
+ARG AWS_PROVIDER_VERSION_V5=5.100.0
 
 FROM golang:${GO_VERSION}-alpine AS hcl-patcher
 WORKDIR /src
@@ -21,6 +23,7 @@ FROM alpine:3.22 AS tf-tools
 ARG TERRAFORM_VERSION
 ARG TFLINT_VERSION
 ARG AWS_PROVIDER_VERSION
+ARG AWS_PROVIDER_VERSION_V5
 ARG TARGETARCH=amd64
 RUN apk add --no-cache curl unzip coreutils
 WORKDIR /dl
@@ -36,17 +39,21 @@ RUN set -eu; \
     grep " ${tl}\$" checksums.txt | sha256sum -c -; \
     unzip -q "${tl}" tflint; \
     chmod 0555 terraform tflint; \
-    mkdir -p /mirror-src; \
-    printf 'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "%s"\n    }\n  }\n}\n' \
-      "${AWS_PROVIDER_VERSION}" > /mirror-src/main.tf; \
-    cd /mirror-src && /dl/terraform providers mirror -platform=linux_${TARGETARCH} /providers
+    for v in "${AWS_PROVIDER_VERSION}" "${AWS_PROVIDER_VERSION_V5}"; do \
+      rm -rf /mirror-src; mkdir -p /mirror-src; \
+      printf 'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "%s"\n    }\n  }\n}\n' \
+        "$v" > /mirror-src/main.tf; \
+      (cd /mirror-src && /dl/terraform providers mirror -platform=linux_${TARGETARCH} /providers); \
+    done
 
 # Unpacked mirror layout: `terraform init` then links to the plugin instead of extracting ~775 MB into
 # the workspace, which lives on a noexec tmpfs at runtime (the plugin could not be executed there).
 RUN set -eu; \
     cd /providers/registry.terraform.io/hashicorp/aws; \
-    out="${AWS_PROVIDER_VERSION}/linux_${TARGETARCH}"; mkdir -p "$out"; \
-    unzip -q terraform-provider-aws_*.zip -d "$out"; \
+    for v in "${AWS_PROVIDER_VERSION}" "${AWS_PROVIDER_VERSION_V5}"; do \
+      out="$v/linux_${TARGETARCH}"; mkdir -p "$out"; \
+      unzip -q "terraform-provider-aws_${v}_linux_${TARGETARCH}.zip" -d "$out"; \
+    done; \
     rm -f terraform-provider-aws_*.zip ./*.json; \
     chmod -R a+rX /providers
 

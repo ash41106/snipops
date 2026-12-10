@@ -168,3 +168,21 @@ def test_offline_env_blocks_proxies_and_git(monkeypatch: pytest.MonkeyPatch) -> 
     assert env["HTTPS_PROXY"] == env["https_proxy"] == env["HTTP_PROXY"] == tv.BLACKHOLE_PROXY
     assert env["NO_PROXY"] == "" and env["GIT_ALLOW_PROTOCOL"] == "none"
     assert "AWS_SECRET_ACCESS_KEY" not in env
+
+
+@needs_tf
+def test_provider_missing_from_mirror_is_skipped_not_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A repo pinning a provider version the mirror lacks (e.g. aws ~> 5.0) must not block the PR."""
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    monkeypatch.setattr(tv, "docker_available", lambda: False)
+    monkeypatch.setattr(tv, "tf_providers_mirror", lambda: mirror)
+    tf = (
+        'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n'
+        '      version = "~> 5.0"\n    }\n  }\n}\n'
+    )
+    report = tv.validate_workspace_sync(_repo(tmp_path, tf), ["envs/prod/main.tf"])
+    by_name = {s.name: s for s in report.steps if s.runner == "local"}
+    assert by_name["terraform_init"].status == by_name["terraform_validate"].status == "skipped"
+    assert "not in the offline mirror" in by_name["terraform_init"].output
+    assert not any(s.status == "failed" for s in report.steps)
