@@ -127,7 +127,10 @@ Round 2 (committed, `a9709eb`):
   API tests on SQLite: 52 passed, 8 skipped (PostgreSQL not rerun).
 * Follow-up: starting a scan while Redis is down still ends in a bare 500; it should fail fast with a 503.
 * Done 2026-12-10: test resources in eu-north-1 via CloudShell: volume `vol-079fc42f90b0844f0`, snapshot
-  `snap-0beb06b984b004a69`, Elastic IP `eipalloc-0ce86ac07adb25ad5` (all tagged `snipops-test-*`; delete after testing).
+  `snap-0beb06b984b004a69`, Elastic IP `eipalloc-0ce86ac07adb25ad5` (all tagged `snipops-test-*`). The Elastic IP was
+  released the same day (cost); volume and snapshot stay. Scan again around 2026-12-24 for the first real EBS finding.
+* 2026-12-10: Cost Explorer opened for the first time (AWS prepares data within 24 h); this should clear the
+  `ce:GetCostAndUsage` AccessDenied warning. Check on the next scan.
 * 2026-12-10 scan on the Docker stack: 0 candidates. The account was set to us-east-1 only (regions now
   `{us-east-1,eu-north-1}`, changed in the database), and the detectors need age: EIP 7 d, EBS 14 d, snapshot 180 d.
   Fixed: regions can now be edited on Onboarding (`PATCH /cloud-accounts/{id}`, admin only); the scan popup says
