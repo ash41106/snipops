@@ -79,6 +79,8 @@ async def test_tenant_isolation(client: httpx.AsyncClient) -> None:
     resp = await client.post(f"/findings/{a['finding_id']}/remediate", json={}, headers=bob["headers"])
     assert resp.status_code == 404
     assert (await client.delete(f"/cloud-accounts/{a['account_id']}", headers=bob["headers"])).status_code == 404
+    assert (await client.patch(f"/cloud-accounts/{a['account_id']}", headers=bob["headers"],
+                               json={"regions": ["eu-north-1"]})).status_code == 404
 
     bob_prs = (await client.get("/prs", headers=bob["headers"])).json()
     assert bob_prs["total"] == 1 and bob_prs["items"][0]["id"] != a["pr_id"]
@@ -134,6 +136,7 @@ async def test_rbac_viewer(client: httpx.AsyncClient) -> None:
         ("GET", "/onboarding/aws-template", None),
         ("PUT", "/policies", policy),
         ("DELETE", f"/cloud-accounts/{ids['account_id']}", None),
+        ("PATCH", f"/cloud-accounts/{ids['account_id']}", {"regions": ["eu-north-1"]}),
         ("POST", "/demo/reset", None),
     ):
         resp = await client.request(method, path, json=body, headers=h)
@@ -147,6 +150,8 @@ async def test_rbac_engineer(client: httpx.AsyncClient) -> None:
     policy = {"min_monthly_savings_usd": 1, "min_safety_score_auto_pr": 0.9, "min_safety_score_manual_pr": 0.85}
     assert (await client.put("/policies", headers=h, json=policy)).status_code == 403
     assert (await client.delete(f"/cloud-accounts/{ids['account_id']}", headers=h)).status_code == 403
+    assert (await client.patch(f"/cloud-accounts/{ids['account_id']}", headers=h,
+                               json={"regions": ["eu-north-1"]})).status_code == 403
     assert (await client.get("/onboarding/aws-template", headers=h)).status_code == 200
     dismissed = await client.post(f"/findings/{ids['finding_id']}/dismiss", json={"reason": "known"}, headers=h)
     assert dismissed.status_code == 409  # an open PR exists for the seeded finding

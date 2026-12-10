@@ -55,6 +55,7 @@ export function ScanOverlay() {
   const steps = mergeSteps(job);
   const pct = done ? 100 : Math.round(job?.progress_pct ?? 0);
   const orgName = me.data?.org.name ?? "your cloud";
+  const foundFindings = typeof job?.result?.findings === "number" ? job.result.findings : null;
 
   useEffect(() => {
     if (!overlayOpen) return;
@@ -102,7 +103,11 @@ export function ScanOverlay() {
                   {done ? "Scan complete" : failed ? "Scan failed" : "Agent working"}
                 </p>
                 <h2 className="font-display text-3xl leading-tight tracking-tight sm:text-4xl">
-                  {done ? (
+                  {done && foundFindings === 0 ? (
+                    <>
+                      No waste, <em className="text-coral">yet.</em>
+                    </>
+                  ) : done ? (
                     <>
                       Waste, <em className="text-coral">found.</em>
                     </>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Cloud, ExternalLink, FlaskConical, FolderGit2, Loader2, Lock, Radar, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Cloud, ExternalLink, FlaskConical, FolderGit2, Loader2, Lock, Pencil, Radar, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 
 const GITHUB_APP_SLUG = process.env.NEXT_PUBLIC_GITHUB_APP_SLUG ?? "";
 const ROLE_ARN_RE = /^arn:aws(-[a-z]+)*:iam::\d{12}:role\/[\w+=,.@\/-]{1,512}$/;
-const COMMON_REGIONS = ["us-east-1", "us-east-2", "us-west-2", "eu-west-1", "eu-central-1", "ap-southeast-1", "ap-south-1"];
+const COMMON_REGIONS = ["us-east-1", "us-east-2", "us-west-2", "eu-west-1", "eu-central-1", "eu-north-1", "ap-southeast-1", "ap-south-1"];
 
 type StepKey = "aws" | "github" | "scan";
 
@@ -104,6 +104,26 @@ function AccountRow({ a, canRemove }: { a: CloudAccount; canRemove: boolean }) {
       setBusy(false);
     }
   };
+  const [editing, setEditing] = useState(false);
+  const [regionText, setRegionText] = useState(a.regions.join(", "));
+  const saveRegions = async () => {
+    const regions = [...new Set(regionText.split(/[\s,]+/).map((r) => r.trim()).filter(Boolean))];
+    if (regions.length === 0) {
+      toast.error("Add at least one region");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.cloudAccounts.setRegions(a.id, regions);
+      void qc.invalidateQueries({ queryKey: qk.cloudAccounts });
+      toast.success("Regions saved", { description: "The next scan reads these regions." });
+      setEditing(false);
+    } catch (e) {
+      toast.error("Couldn't save the regions", { description: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <li className="flex flex-wrap items-center gap-3 py-2.5">
       <Cloud className="size-4 shrink-0 text-muted-foreground" />
@@ -115,9 +135,49 @@ function AccountRow({ a, canRemove }: { a: CloudAccount; canRemove: boolean }) {
           {a.regions.join(", ")} · {a.last_scanned_at ? `scanned ${relTime(a.last_scanned_at)}` : "not scanned yet"}
         </p>
         {a.last_error && <p className="mt-0.5 text-xs text-danger">{a.last_error}</p>}
+        {editing && (
+          <form
+            className="mt-2 flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveRegions();
+            }}
+          >
+            <Label htmlFor={`regions-${a.id}`} className="sr-only">
+              Regions for {a.display_name}
+            </Label>
+            <Input
+              id={`regions-${a.id}`}
+              value={regionText}
+              onChange={(e) => setRegionText(e.target.value)}
+              placeholder="us-east-1, eu-north-1"
+              className="h-8 max-w-xs font-mono text-xs"
+            />
+            <Button type="submit" size="sm" className={blackPill} disabled={busy}>
+              Save
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setRegionText(a.regions.join(", "));
+                setEditing(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </form>
+        )}
       </div>
       <Pill tone={a.status === "connected" ? "good" : a.status === "scanning" ? "lilac" : "bad"}>{a.status}</Pill>
       {a.provider === "demo_aws" && <Pill tone="coral">demo</Pill>}
+      {canRemove && a.provider !== "demo_aws" && !editing && (
+        <Button variant="ghost" size="icon-sm" aria-label={`Edit regions for ${a.display_name}`} disabled={busy} onClick={() => setEditing(true)}>
+          <Pencil />
+        </Button>
+      )}
       {canRemove && a.provider !== "demo_aws" && (
         <Button variant="ghost" size="icon-sm" aria-label={`Disconnect ${a.display_name}`} disabled={busy} onClick={remove}>
           <Trash2 />

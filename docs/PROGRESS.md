@@ -126,7 +126,14 @@ Round 2 (committed, `a9709eb`):
   unreachable; checked on the stack by stopping Redis. Tests no longer pick up GitHub App values from `.env`.
   API tests on SQLite: 52 passed, 8 skipped (PostgreSQL not rerun).
 * Follow-up: starting a scan while Redis is down still ends in a bare 500; it should fail fast with a 503.
-* Pending: test resources (CloudShell was blocked by AWS new-account verification), `TfStateBucket` stack
+* Done 2026-12-10: test resources in eu-north-1 via CloudShell: volume `vol-079fc42f90b0844f0`, snapshot
+  `snap-0beb06b984b004a69`, Elastic IP `eipalloc-0ce86ac07adb25ad5` (all tagged `snipops-test-*`; delete after testing).
+* 2026-12-10 scan on the Docker stack: 0 candidates. The account was set to us-east-1 only (regions now
+  `{us-east-1,eu-north-1}`, changed in the database), and the detectors need age: EIP 7 d, EBS 14 d, snapshot 180 d.
+  Fixed: regions can now be edited on Onboarding (`PATCH /cloud-accounts/{id}`, admin only); the scan popup says
+  "No waste, yet." when a scan finds nothing; after a scan the dashboard empty state explains the age rules
+  instead of asking for a first scan.
+* Pending: `TfStateBucket` stack
   update, scan with resources, webhook (Cloudflare quick tunnel refused with 429).
 * `WEB_PORT` sets the web port in compose and `run.bat` (default 3100 there).
 

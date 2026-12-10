@@ -141,11 +141,11 @@ function LastScan({ data }: { data: DashboardSummary }) {
   );
 }
 
-function FirstScanButton() {
+function FirstScanButton({ label = "Run first scan" }: { label?: string }) {
   const { startScan, isRunning, starting, openOverlay } = useScan();
   return (
     <Button size="sm" className={blackPill} disabled={starting} onClick={() => (isRunning ? openOverlay() : void startScan())}>
-      <Radar /> {isRunning ? "View running scan" : "Run first scan"}
+      <Radar /> {isRunning ? "View running scan" : label}
     </Button>
   );
 }
@@ -250,11 +250,19 @@ export function DashboardView() {
 
       {d && d.findings_count === 0 ? (
         <GlassPanel>
-          <EmptyState
-            title="No findings yet"
-            description="Run your first scan to see idle and over-provisioned resources, with the telemetry to prove it."
-            action={<FirstScanButton />}
-          />
+          {d.last_scan ? (
+            <EmptyState
+              title="No waste found"
+              description={`The last scan checked ${d.resources_count} resources and none met a waste rule. Idle resources need time first: 7 days for an Elastic IP, 14 for a volume, 180 for a snapshot.`}
+              action={<FirstScanButton label="Scan again" />}
+            />
+          ) : (
+            <EmptyState
+              title="No findings yet"
+              description="Run your first scan to see idle and over-provisioned resources, with the telemetry to prove it."
+              action={<FirstScanButton />}
+            />
+          )}
         </GlassPanel>
       ) : (
         <>

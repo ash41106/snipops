@@ -173,6 +173,8 @@ export const api = {
       tf_state_bucket?: string | null;
       tf_state_prefix?: string | null;
     }) => apiFetch<CloudAccount>("/cloud-accounts", json(body)),
+    setRegions: (id: string, regions: string[]) =>
+      apiFetch<CloudAccount>(`/cloud-accounts/${id}`, { ...json({ regions }), method: "PATCH" }),
     remove: (id: string) => apiFetch<void>(`/cloud-accounts/${id}`, { method: "DELETE" }),
   },
   git: {

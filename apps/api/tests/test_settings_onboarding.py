@@ -122,6 +122,14 @@ async def test_cloud_account_assume_role(client: httpx.AsyncClient, monkeypatch:
                             headers=h)
     assert dup.status_code == 409
     assert (await client.get("/cloud-accounts", headers=h)).json()["total"] == 1
+    upd = await client.patch(f"/cloud-accounts/{acct['id']}", headers=h,
+                             json={"regions": [" eu-north-1", "us-east-1", "eu-north-1"]})
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["regions"] == ["eu-north-1", "us-east-1"]
+    assert (await client.patch(f"/cloud-accounts/{acct['id']}", headers=h, json={"regions": ["mars-1"]})).status_code == 422
+    assert (await client.patch(f"/cloud-accounts/{acct['id']}", headers=h, json={"regions": []})).status_code == 422
+    assert (await client.patch("/cloud-accounts/not-a-uuid", headers=h, json={"regions": ["us-east-1"]})).status_code == 404
+    assert (await client.get("/cloud-accounts", headers=h)).json()["items"][0]["regions"] == ["eu-north-1", "us-east-1"]
     assert (await client.delete(f"/cloud-accounts/{acct['id']}", headers=h)).status_code == 204
     assert (await client.get("/cloud-accounts", headers=h)).json()["total"] == 0
 

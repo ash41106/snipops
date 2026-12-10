@@ -56,11 +56,24 @@ class CloudAccountBody(BaseModel):
     @field_validator("regions")
     @classmethod
     def _regions(cls, value: list[str]) -> list[str]:
-        cleaned = list(dict.fromkeys(r.strip() for r in value if r.strip()))
-        bad = [r for r in cleaned if not onboarding.REGION_RE.match(r)]
-        if bad or not cleaned:
-            raise ValueError(f"invalid AWS region(s): {', '.join(bad) or '(none)'}")
-        return cleaned
+        return _clean_regions(value)
+
+
+def _clean_regions(value: list[str]) -> list[str]:
+    cleaned = list(dict.fromkeys(r.strip() for r in value if r.strip()))
+    bad = [r for r in cleaned if not onboarding.REGION_RE.match(r)]
+    if bad or not cleaned:
+        raise ValueError(f"invalid AWS region(s): {', '.join(bad) or '(none)'}")
+    return cleaned
+
+
+class CloudAccountPatch(BaseModel):
+    regions: list[str] = Field(min_length=1, max_length=30)
+
+    @field_validator("regions")
+    @classmethod
+    def _regions(cls, value: list[str]) -> list[str]:
+        return _clean_regions(value)
 
 
 @router.post("/cloud-accounts", status_code=201)
@@ -116,6 +129,28 @@ async def list_cloud_accounts(ctx: Ctx = viewer) -> dict[str, Any]:
             ).scalars()
         )
     return {"items": [cloud_account_out(a) for a in rows], "total": len(rows)}
+
+
+@router.patch("/cloud-accounts/{account_id}")
+async def update_cloud_account(account_id: str, body: CloudAccountPatch, ctx: Ctx = admin) -> dict[str, Any]:
+    try:
+        aid = uuid.UUID(account_id)
+    except ValueError as exc:
+        raise not_found("cloud account") from exc
+    async with ctx.tx() as s:
+        account = (
+            await s.execute(select(CloudAccount).where(CloudAccount.id == aid, CloudAccount.org_id == ctx.org_id))
+        ).scalars().first()
+        if account is None:
+            raise not_found("cloud account")
+        if account.provider != "aws":
+            raise ApiError(409, "demo_account", "The demo account's regions are fixed")
+        before = list(account.regions or [])
+        account.regions = body.regions
+        add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="cloud_account_updated",
+                  target_id=str(aid), metadata={"regions_before": before, "regions": body.regions})
+        out = cloud_account_out(account)
+    return out
 
 
 @router.delete("/cloud-accounts/{account_id}", status_code=204)
