@@ -30,8 +30,8 @@ async def _scan() -> list[CandidateFinding]:
     resources = await discover_inventory(
         provider, account_id=provider.ACCOUNT_ID, regions=list(provider.REGIONS), catalog=catalog, now=NOW
     )
-    # The 42-resource roster plus the CloudWatch Logs groups (outside the roster).
-    assert sum(r.resource_type is not ResourceType.LOG_GROUP for r in resources) == 42
+    # The 43-resource roster plus the CloudWatch Logs groups (outside the roster).
+    assert sum(r.resource_type is not ResourceType.LOG_GROUP for r in resources) == 43
     assert sum(r.resource_type is ResourceType.LOG_GROUP for r in resources) == len(provider.LOG_GROUPS)
     start = NOW - timedelta(days=90)
     fetched = await asyncio.gather(

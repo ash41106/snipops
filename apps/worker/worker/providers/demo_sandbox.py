@@ -101,7 +101,7 @@ class DemoSandboxProvider(ICloudProvider):
     async def list_elastic_ips(self, region: str) -> list[dict[str, Any]]:
         return list(self.world.addresses[self._region(region)])
 
-    # CloudWatch Logs groups (outside the 42-resource roster). Three live in Terraform (envs/prod/logs.tf),
+    # CloudWatch Logs groups (outside the 43-resource roster). Three live in Terraform (envs/prod/logs.tf),
     # one was created by a Lambda in the console. (name, GB stored, age in days, retention)
     LOG_GROUPS: tuple[tuple[str, float, int, int | None], ...] = (
         ("/acme/prod/api-access", 2400.0, 400, None),

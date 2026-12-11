@@ -35,6 +35,7 @@ def _bash():
 @pytest.mark.parametrize(("curl_exit", "http", "expect"), [
     (7, "000", "could not connect"),
     (0, "502", "HTTP 502"),
+    (0, "413", "too large to check"),
 ])
 def test_unreachable_api_posts_a_note_and_exits_zero(tmp_path, curl_exit, http, expect):
     stub = tmp_path / "bin"
@@ -52,7 +53,8 @@ def test_unreachable_api_posts_a_note_and_exits_zero(tmp_path, curl_exit, http, 
     proc = subprocess.run([bash, "-e", "-c", prefix + script], env=env, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr
     comment = (tmp_path / "comment.md").read_text()
-    assert "<!-- snipops-cost-gate -->" in comment and "SnipOps unreachable" in comment and expect in comment
+    assert "<!-- snipops-cost-gate -->" in comment and expect in comment
+    assert ("SnipOps unreachable" in comment) == (http != "413")
 
 
 @pytest.mark.skipif(_bash() is None, reason="bash not available")

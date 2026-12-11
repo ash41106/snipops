@@ -50,8 +50,8 @@ Needs Python 3.12 and Node.js 20+; Go is needed to build the HCL patcher. Open
 http://localhost:3000 and choose **Launch Live Demo Workspace**. On Linux or macOS use
 `scripts/dev.sh`. `run.bat test` runs the test suites.
 
-**What the demo finds:** 46 resources, about $57k/month of spend, about $17.8k/month of recoverable
-waste across 36 findings. These are figures from the seeded demo dataset, not customer results.
+**What the demo finds:** 47 resources, about $57k/month of spend, about $17.9k/month of recoverable
+waste across 37 findings. These are figures from the seeded demo dataset, not customer results.
 
 ## Tour
 

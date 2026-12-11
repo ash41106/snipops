@@ -134,7 +134,7 @@ async def test_demo_flow_end_to_end(client: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.slow
-async def test_demo_scan_log_retention_and_scream_availability(client: httpx.AsyncClient) -> None:
+async def test_demo_scan_log_retention_and_full_scream_test(client: httpx.AsyncClient) -> None:
     resp = await client.post("/auth/demo-session", json={})
     assert resp.status_code == 200, resp.text
     session = resp.json()
@@ -149,14 +149,62 @@ async def test_demo_scan_log_retention_and_scream_availability(client: httpx.Asy
     assert len(logs) == 1
     assert abs(logs[0]["monthly_savings_usd"] - 2400 * 0.03 * (1 - 30 / 400)) < 0.5
 
-    # Scream test in the demo: the only top-level zombie instance is the Mumbai DR standby, which the
-    # safety gate blocks, so the card must say why (no demo instance is eligible to start one).
     zombies = {f["resource"]["name"]: f for f in items if f["finding_type"] == "zombie_ec2"}
+    # The DR standby is blocked by the safety gate and the ETL workers use count: the card says why.
     dr = (await client.get(f"/findings/{zombies['prod-dr-standby-mumbai']['id']}/scream-test", headers=h)).json()
     assert dr["stage"] == "unavailable" and dr["reason"] == "the finding is blocked_safety" and dr["demo"] is True
     etl = (await client.get(f"/findings/{zombies['staging-etl-worker-1']['id']}/scream-test", headers=h)).json()
     assert etl["stage"] == "unavailable" and "loop" in etl["reason"]
-    started = await client.post(f"/findings/{zombies['prod-dr-standby-mumbai']['id']}/scream-test",
-                                json={"wait_days": 7}, headers=h)
-    assert started.status_code == 409
+
+    # The report builder is the showcase: stop PR, simulated merge, rescan, ready, delete PR.
+    url = f"/findings/{zombies['staging-report-builder']['id']}/scream-test"
+    assert (await client.get(url, headers=h)).json()["stage"] == "available"
+    start = await client.post(url, json={"wait_days": 7}, headers=h)
+    assert start.status_code == 200, start.text
+    job = await _wait_job(client, h, start.json()["job_id"])
+    assert job["status"] == "completed", job.get("error")
+    st = (await client.get(url, headers=h)).json()
+    assert st["stage"] == "stopping"
+    stop_pr = (await client.get(f"/prs/{st['stop_pr_id']}", headers=h)).json()
+    assert "aws_ec2_instance_state" in stop_pr["hcl_diff"] and stop_pr["branch_name"].startswith("finops/scream-stop-")
+
+    assert (await client.post(f"/prs/{st['stop_pr_id']}/simulate-merge", headers=h)).status_code == 200
+    rescan = await client.post("/scans/trigger", json={}, headers=h)
+    assert rescan.status_code == 202, rescan.text
+    assert (await _wait_job(client, h, rescan.json()["job_id"]))["status"] == "completed"
+    st = (await client.get(url, headers=h)).json()
+    assert st["stage"] == "ready", st
+
+    fin = await client.post(url + "/finish", headers=h)
+    assert fin.status_code == 200, fin.text
+    job = await _wait_job(client, h, fin.json()["job_id"])
+    assert job["status"] == "completed", job.get("error")
+    st = (await client.get(url, headers=h)).json()
+    assert st["stage"] == "deleting" and st["finish_pr_id"]
+    delete_pr = (await client.get(f"/prs/{st['finish_pr_id']}", headers=h)).json()
+    assert 'resource "aws_instance" "report_builder"' in delete_pr["hcl_diff"]
+    await runner.drain(timeout=60)
+
+
+@pytest.mark.slow
+async def test_demo_scream_test_screamed_path(client: httpx.AsyncClient) -> None:
+    session = (await client.post("/auth/demo-session", json={})).json()
+    client.cookies.clear()
+    h = {"Authorization": f"Bearer {session['access_token']}"}
+    assert (await _wait_job(client, h, session["initial_scan_job_id"]))["status"] == "completed"
+    items = (await client.get("/findings?limit=500", headers=h)).json()["items"]
+    target = next(f for f in items if f["resource"]["name"] == "staging-report-builder")
+    url = f"/findings/{target['id']}/scream-test"
+    job = await _wait_job(client, h, (await client.post(url, json={"wait_days": 7}, headers=h)).json()["job_id"])
+    assert job["status"] == "completed", job.get("error")
+    stop_id = (await client.get(url, headers=h)).json()["stop_pr_id"]
+    assert (await client.post(f"/prs/{stop_id}/simulate-merge", headers=h)).status_code == 200
+
+    out = await client.post(url + "/demo-scream", headers=h)
+    assert out.status_code == 200 and out.json()["stage"] == "screamed", out.text
+    # A rescan keeps it running (the stop no longer applies), so the delete is never offered.
+    rescan = await client.post("/scans/trigger", json={}, headers=h)
+    assert (await _wait_job(client, h, rescan.json()["job_id"]))["status"] == "completed"
+    assert (await client.get(url, headers=h)).json()["stage"] == "screamed"
+    assert (await client.post(url + "/finish", headers=h)).status_code == 409
     await runner.drain(timeout=60)

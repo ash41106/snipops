@@ -164,6 +164,8 @@ async def remediate_finding(
     try:
         repo_dir = await _clone(vcs, repo_full_name, base_branch, workspace)
         await _git(["checkout", "-b", branch], repo_dir)
+        if stage == "finish":
+            ops = st.drop_missing_state_block(ops, repo_dir)
 
         try:
             patch = await run_patch_async(ops, repo_dir, dry_run=False)

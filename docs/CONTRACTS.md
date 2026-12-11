@@ -221,7 +221,7 @@ the change (used by "Simulate Merge & Verify Savings").
 
 ---
 
-## 3. Demo world — "Acme Cloud Corp (Demo)" (42 resources, fixed IDs, plus 4 CloudWatch Logs groups served outside the roster)
+## 3. Demo world — "Acme Cloud Corp (Demo)" (43 resources, fixed IDs, plus 4 CloudWatch Logs groups served outside the roster)
 
 AWS account `491325678104`. Regions `us-east-1` (primary) and `ap-south-1` (Mumbai). Repo
 `acme-corp/infrastructure` (local sample repo `demo-data/sample-infra-repo/`). Simulated S3 state bucket
@@ -233,6 +233,7 @@ Target: ≈ $58k/month account spend (Cost Explorer incl. untracked services), �
 |---|---|---|---|---|---|---|---|
 | ec2_dead_etl_1 | i-0a3f9c27e41b6d801 | staging-etl-worker-1 | us-east-1 | staging | r5.4xlarge x86_64 | DEAD — PELT drop 45 d ago, CPU ~1 %, deregistered from TG; teardown PR (S≈0.95) | `envs/staging/workers.tf` `aws_instance.etl_worker[0]` (count=2) |
 | ec2_dead_etl_2 | i-0a3f9c27e41b6d802 | staging-etl-worker-2 | us-east-1 | staging | r5.4xlarge | DEAD (same) | `aws_instance.etl_worker[1]` |
+| ec2_dead_reports | i-0b6c1d2e3f4a5b609 | staging-report-builder | us-east-1 | staging | m5.xlarge | DEAD — CPU ~0.7 % for the whole window, no LB, own SG; teardown PR or **scream test** (single top-level instance, the demo scream showcase) | `envs/staging/reports.tf` `aws_instance.report_builder` |
 | ec2_overprov_checkout | i-0f8a92b1c3d4e5f60 | prod-checkout-api | us-east-1 | prod | m5.2xlarge, CWAgent mem | OVERPROVISIONED P99.9 CPU ≈14 %, mem ≈19 % → **m6i.large**, S=0.92 | `envs/prod/compute.tf` `aws_instance.api_worker` (literal, Tier 1) |
 | ec2_overprov_search | i-0b17d4e8a9c2f3016 | prod-search-api | us-east-1 | prod | m5.2xlarge, **no** mem metric | OVERPROVISIONED → m6i.xlarge (RAM ≥50 %), S=0.82 → **blocked_safety** (override demo) | `envs/prod/compute.tf` `aws_instance.search_api` |
 | ec2_overprov_analytics | i-0c5e8f1a2b3d4c705 | prod-analytics-worker | us-east-1 | prod | m5.2xlarge, mem | OVERPROVISIONED → m6i.large; value lives in `envs/prod/terraform.tfvars` `worker_nodes.analytics.instance_type` (**Tier 3**), S=0.87 | `envs/prod/workers.tf` `aws_instance.worker["analytics"]` (for_each = var.worker_nodes) |

@@ -102,7 +102,7 @@ finops-agent/
 │   ├── customer-iam-module.tf            # Equivalent Terraform onboarding snippet
 │   └── tf-validator.Dockerfile           # Air-gapped container with terraform + tflint
 └── demo-data/
-    ├── seed_generator.py                 # Generates deterministic 90-day telemetry for 42 resources
+    ├── seed_generator.py                 # Generates deterministic 90-day telemetry for 43 resources
     └── sample-infra-repo/                # Real multi-env Terraform repo (prod, staging, dev) + mock .tfstate
 ```
 
@@ -680,7 +680,7 @@ Design Aesthetic: Clean, high-density developer-first dark/light dashboard (Line
 Build strictly one phase at a time. Each phase MUST pass all listed verification tests before starting the next.
 
 ### Phase 1: Foundation, Monorepo, DB Schema, Auth & Dual-Mode Demo Sandbox
-* **Deliverables:** Monorepo scaffolding, `docker-compose.yml`, PostgreSQL 16 + Alembic migrations (all 11 tables), FastAPI skeleton + JWT Auth + RBAC + 1-click Demo Session endpoint, `ICloudProvider`/`IVCSProvider` interfaces, deterministic `demo-data/seed_generator.py` (42 resources + 90-day hourly metrics), real `demo-data/sample-infra-repo/` Terraform codebase + `.tfstate`, and Next.js 15 app shell with Demo Banner and `/dashboard` + `/findings` shells.
+* **Deliverables:** Monorepo scaffolding, `docker-compose.yml`, PostgreSQL 16 + Alembic migrations (all 11 tables), FastAPI skeleton + JWT Auth + RBAC + 1-click Demo Session endpoint, `ICloudProvider`/`IVCSProvider` interfaces, deterministic `demo-data/seed_generator.py` (43 resources + 90-day hourly metrics), real `demo-data/sample-infra-repo/` Terraform codebase + `.tfstate`, and Next.js 15 app shell with Demo Banner and `/dashboard` + `/findings` shells.
 * **Verification:** `docker compose up` starts cleanly; `pytest` passes DB migration, tenant isolation, and Demo Provider tests; clicking "Launch Live Demo" renders live seeded data from Postgres via FastAPI.
 
 ### Phase 2: Live AWS Scanner & Statistical ML Rightsizing Engine

@@ -1,6 +1,6 @@
 """Deterministic generator for the SnipOps demo world ("Acme Cloud Corp (Demo)").
 
-Contract: ``docs/CONTRACTS.md`` section 3 (42 resources, fixed IDs).  Everything is derived from
+Contract: ``docs/CONTRACTS.md`` section 3 (43 resources, fixed IDs).  Everything is derived from
 ``ROSTER`` plus a stable per-resource RNG seed (sha256 of the resource id), so two calls with the
 same ``now`` return byte-identical data.
 
@@ -49,7 +49,7 @@ SUBNET = {"us-east-1a": "subnet-0a1b2c3d4e5f60011", "us-east-1b": "subnet-0a1b2c
 SG = {"alb": ("sg-0a1b2c3d4e5f60100", "prod-public-alb-sg"), "app": ("sg-0a1b2c3d4e5f60101", "prod-app-sg"),
       "orders_db": ("sg-0a1b2c3d4e5f60102", "prod-orders-db-sg"), "mumbai_app": ("sg-0a1b2c3d4e5f60103", "prod-mumbai-app-sg"),
       "mumbai_batch": ("sg-0a1b2c3d4e5f60104", "prod-mumbai-batch-sg"), "stg_etl": ("sg-0a1b2c3d4e5f60105", "staging-etl-sg"),
-      "stg_db": ("sg-0a1b2c3d4e5f60106", "staging-db-sg")}
+      "stg_db": ("sg-0a1b2c3d4e5f60106", "staging-db-sg"), "stg_reports": ("sg-0a1b2c3d4e5f60107", "staging-reports-sg")}
 GOLDEN_AMI = "ami-0b5d7e9f1a3c50001"
 MUMBAI_AMI = "ami-06f1c9a8d2b4e3071"
 TG_ARN = "arn:aws:elasticloadbalancing:us-east-1:%s:targetgroup/%s/%s"
@@ -108,6 +108,9 @@ ROSTER: list[dict[str, Any]] = [
          _tf("staging", "workers.tf", "aws_instance", "etl_worker", 0), age=240, role="etl", subnet=SUBNET["stg-a"], vpc=VPC["staging"], sg="stg_etl"),
     _ec2("ec2_dead_etl_2", "i-0a3f9c27e41b6d802", "staging-etl-worker-2", "us-east-1", "staging", "r5.4xlarge", "us-east-1b", "etl",
          _tf("staging", "workers.tf", "aws_instance", "etl_worker", 1), age=240, role="etl", subnet=SUBNET["stg-b"], vpc=VPC["staging"], sg="stg_etl"),
+    # A forgotten single instance (no loop, no module, no protected tag): the scream-test showcase.
+    _ec2("ec2_dead_reports", "i-0b6c1d2e3f4a5b609", "staging-report-builder", "us-east-1", "staging", "m5.xlarge", "us-east-1a", "reporting",
+         _tf("staging", "reports.tf", "aws_instance", "report_builder"), age=410, role="reports", subnet=SUBNET["stg-a"], vpc=VPC["staging"], sg="stg_reports"),
     _ec2("ec2_overprov_checkout", "i-0f8a92b1c3d4e5f60", "prod-checkout-api", "us-east-1", "prod", "m5.2xlarge", "us-east-1a", "checkout",
          _tf("prod", "compute.tf", "aws_instance", "api_worker"), mem=True, age=420, role="checkout", subnet=SUBNET["us-east-1a"], vpc=VPC["prod"], sg="app"),
     _ec2("ec2_overprov_search", "i-0b17d4e8a9c2f3016", "prod-search-api", "us-east-1", "prod", "m5.2xlarge", "us-east-1b", "search",
@@ -186,7 +189,7 @@ ROSTER: list[dict[str, Any]] = [
 ]
 BY_ID = {r["resource_id"]: r for r in ROSTER}
 BY_KEY = {r["key"]: r for r in ROSTER}
-assert len(ROSTER) == 42 and len(BY_ID) == 42
+assert len(ROSTER) == 43 and len(BY_ID) == 43
 
 RAM_GIB = {"db.r5.8xlarge": 256, "db.r5.4xlarge": 128}
 
@@ -371,11 +374,13 @@ class MetricFactory:
             spike = (ck.dom == 1) & (ck.hod >= 2) & (ck.hod < 11)
             cpu = np.where(spike, rng.uniform(84, 92, POINTS), rng.uniform(2.0, 4.0, POINTS))
             mem = np.where(spike, rng.uniform(66, 74, POINTS), rng.uniform(27, 31, POINTS))
+        elif role == "reports":  # the weekly report job moved to QuickSight months ago: idle the whole window
+            cpu = rng.uniform(0.3, 1.1, POINTS)
         else:  # dr
             cpu = rng.uniform(0.5, 1.5, POINTS)
             mem = rng.uniform(8.0, 10.0, POINTS)
         cpu = np.clip(cpu, 0.1, 100.0)
-        scale = {"etl": 4.0e9, "checkout": 2.5e9, "search": 2.0e9, "analytics": 6.0e8, "ingest": 5.0e9, "payroll": 3.0e8, "dr": 4.0e6}[role]
+        scale = {"etl": 4.0e9, "checkout": 2.5e9, "search": 2.0e9, "analytics": 6.0e8, "ingest": 5.0e9, "payroll": 3.0e8, "dr": 4.0e6, "reports": 3.0e6}[role]
         nrng = np.random.default_rng(_seed(rid, "net"))
         net_in = cpu / 100.0 * scale * nrng.uniform(0.8, 1.2, POINTS)
         net_out = cpu / 100.0 * scale * 1.6 * nrng.uniform(0.8, 1.2, POINTS)
@@ -587,6 +592,8 @@ class DemoWorld:
                 d["security_groups"] = [sgd("stg_etl")]
             if role == "payroll":
                 d["security_groups"] = [sgd("mumbai_batch")]
+            if role == "reports":
+                d["security_groups"] = [sgd("stg_reports")]
             if role == "dr":
                 ip = _fake_ip(resource_id, "43")
                 d["route53_records"] = [{"zone_id": "Z0ACMEINPUBLIC01", "zone_name": "acme.in", "name": "checkout.acme.in", "type": "A",
@@ -744,7 +751,7 @@ def _tracked_totals() -> dict[str, float]:
 
 
 def untracked_monthly() -> dict[str, float]:
-    """Monthly spend per service that is not part of the 42-resource roster (fills the account to ~$58k)."""
+    """Monthly spend per service that is not part of the 43-resource roster (fills the account to ~$58k)."""
     if not _remainder_cache:
         rem = TARGET_MONTHLY_SPEND - sum(_tracked_totals().values())
         _remainder_cache.update({s: rem * w for s, w in _REMAINDER_WEIGHTS.items()})
@@ -879,7 +886,7 @@ def build_tfstate() -> dict[str, dict[str, Any]]:
             outputs = {"legacy_bastion_ip": {"value": _fake_ip(BY_KEY["eip_unassoc_bastion"]["resource_id"]), "type": "string"},
                        "core_nat_public_ip": {"value": _fake_ip(BY_KEY["eip_core_nat"]["resource_id"]), "type": "string"},
                        "orders_primary_endpoint": {"value": DemoWorld._rds_endpoint(BY_KEY["rds_healthy_primary"]), "type": "string"}}
-        out[env] = {"version": 4, "terraform_version": "1.10.5", "serial": 214 if env == "prod" else 97,
+        out[env] = {"version": 4, "terraform_version": "1.10.5", "serial": 214 if env == "prod" else 98,
                     "lineage": "c1a7e0de-5b2f-4f0a-9a31-" + _digest("lineage", env).hex()[:12], "outputs": outputs, "resources": resources, "check_results": None}
     return out
 

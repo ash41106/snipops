@@ -79,3 +79,12 @@ def test_demo_sandbox_stops_instance_after_scream_merge():
     after = [x for i in asyncio.run(demo.list_ec2_instances(region)) for x in (i.get("Instances") or [i])]
     states = {x["InstanceId"]: x["State"]["Name"] for x in after}
     assert states[target] == "stopped"
+
+
+def test_finish_drops_the_stop_block_removal_when_the_block_is_absent(tmp_path: Path):
+    (tmp_path / "main.tf").write_text(MAIN)
+    ops = st.finish_plan(_finding())
+    kept = st.drop_missing_state_block(ops, tmp_path)
+    assert [o.block_labels[0] for o in kept] == ["aws_instance"]
+    (tmp_path / "main.tf").write_text(MAIN + '\nresource "aws_ec2_instance_state" "snipops_scream_legacy_report" {\n}\n')
+    assert len(st.drop_missing_state_block(ops, tmp_path)) == 2

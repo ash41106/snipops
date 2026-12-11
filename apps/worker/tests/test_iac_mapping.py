@@ -78,6 +78,17 @@ ROSTER: list[Case] = [
         [_rm("envs/staging/workers.tf", "aws_instance", "etl_worker")],
     ),
     Case(
+        "ec2_dead_reports",
+        "i-0b6c1d2e3f4a5b609",
+        F.ZOMBIE_EC2,
+        "terraform",
+        1,
+        "tfstate",
+        "envs/staging/reports.tf",
+        "aws_instance.report_builder",
+        [_rm("envs/staging/reports.tf", "aws_instance", "report_builder")],
+    ),
+    Case(
         "ec2_overprov_checkout",
         "i-0f8a92b1c3d4e5f60",
         F.RIGHTSIZE_EC2,
@@ -531,7 +542,7 @@ async def _map(world: tuple[IacContext, dict[str, DiscoveredResource]], case: Ca
 
 def test_roster_is_complete() -> None:
     keys = {c.key for c in ROSTER}
-    assert len(keys) == len(ROSTER) == 42
+    assert len(keys) == len(ROSTER) == 43
 
 
 @pytest.mark.parametrize("case", ROSTER, ids=lambda c: c.key)
@@ -562,7 +573,7 @@ async def test_roster_mapping(world: tuple[IacContext, dict[str, DiscoveredResou
 async def test_tier1_state_key_and_line_range(
     world: tuple[IacContext, dict[str, DiscoveredResource]],
 ) -> None:
-    m = await _map(world, ROSTER[2])  # checkout
+    m = await _map(world, next(c for c in ROSTER if c.key == "ec2_overprov_checkout"))  # checkout
     assert m.state_key == "envs/prod/terraform.tfstate"
     ctx, _ = world
     assert ctx.ast_index is not None
@@ -608,7 +619,7 @@ async def test_downstream_dependents_for_blast_radius(
         "aws_eip.legacy_bastion.public_ip",
     )
 
-    checkout = await _map(world, ROSTER[2])
+    checkout = await _map(world, next(c for c in ROSTER if c.key == "ec2_overprov_checkout"))
     assert "aws_lb_target_group_attachment.api_worker" in checkout.downstream_dependents
     assert "output.checkout_api_private_ip" in checkout.downstream_dependents
 

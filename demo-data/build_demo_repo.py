@@ -61,6 +61,8 @@ COMMITS: list[tuple[str, tuple[str, str], str, list[str]]] = [
      ["envs/prod/logs.tf"]),
     ("2025-11-20T10:30:00+05:30", MEERA, "chore(security): audit trail log group, retained for SOC 2 evidence",
      ["envs/prod/security.tf"]),
+    ("2025-11-26T15:10:00+05:30", RAHUL, "feat(staging): report-builder node for the weekly finance PDF export",
+     ["envs/staging/reports.tf"]),
 ]
 
 

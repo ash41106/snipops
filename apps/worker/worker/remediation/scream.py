@@ -17,6 +17,7 @@ that server. Everything else keeps the normal flow.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -91,6 +92,20 @@ def finish_plan(finding: EvaluatedFinding) -> list[PatchOp]:
     return [state, op]
 
 
+def drop_missing_state_block(ops: list[PatchOp], repo_dir: Path) -> list[PatchOp]:
+    """Keep the stop block's removal only when the block is really in the file. A simulated (demo) merge
+    never changes the repository, so the delete PR then only removes the instance."""
+    out = []
+    for op in ops:
+        if op.op == "remove_block" and op.block_labels[:1] == [STATE_TYPE]:
+            path = repo_dir / op.file
+            text = path.read_text(encoding="utf-8") if path.is_file() else ""
+            if not re.search(rf'resource\s+"{STATE_TYPE}"\s+"{re.escape(op.block_labels[1])}"', text):
+                continue
+        out.append(op)
+    return out
+
+
 def stop_rollback(resource_id: str, region: str, commit_sha: str) -> str:
     return "\n".join([
         "#!/usr/bin/env bash",
@@ -129,6 +144,6 @@ def finish_section(*, stopped_at: datetime | None, wait_days: int) -> str:
 
 __all__ = [
     "BRANCH_PREFIX", "DEFAULT_WAIT_DAYS", "MAX_WAIT_DAYS", "MIN_WAIT_DAYS",
-    "finish_plan", "finish_section", "state_block_name", "stop_plan", "stop_rollback", "stop_section",
+    "drop_missing_state_block", "finish_plan", "finish_section", "state_block_name", "stop_plan", "stop_rollback", "stop_section",
     "unsupported_reason", "unsupported_reason_raw",
 ]
