@@ -251,10 +251,15 @@ async def create_api_token(
     )
     jti = decode_access_token(settings, token).jti
     name = clean_text(body.name)
-    # Count and record in one transaction, holding the user's row lock (Postgres; SQLite serialises
-    # writers anyway), so two concurrent requests cannot both pass the cap.
+    # Count and record in one transaction that starts with a write to the user's row (a no-op update):
+    # on Postgres that takes the row lock, on SQLite it takes the database write lock up front (the
+    # same effect as BEGIN IMMEDIATE). Either way a second request waits here until the first commits,
+    # then counts the first one's token, so concurrent requests cannot both pass the cap.
     async with ctx.tx() as s:
-        await s.execute(select(User.id).where(User.id == ctx.user_id, User.org_id == ctx.org_id).with_for_update())
+        await s.execute(
+            update(User).where(User.id == ctx.user_id, User.org_id == ctx.org_id)
+            .values(token_version=User.token_version).execution_options(synchronize_session=False)
+        )
         now_iso = datetime.now(UTC).isoformat()
         active = [t for t in await list_tokens(s, ctx.org_id, ctx.user_id)
                   if not t["revoked"] and str(t.get("expires_at") or "") > now_iso]

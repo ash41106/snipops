@@ -227,7 +227,7 @@ AWS account `491325678104`. Regions `us-east-1` (primary) and `ap-south-1` (Mumb
 `acme-corp/infrastructure` (local sample repo `demo-data/sample-infra-repo/`). Simulated S3 state bucket
 `acme-terraform-state` served from `demo-data/tfstate-bucket/` (keys `envs/prod/terraform.tfstate`,
 `envs/staging/terraform.tfstate`; **no dev state** → dev resources resolve via Tier 2).
-Target: ≈ $58k/month account spend (Cost Explorer incl. untracked services), ≈ $18.4k/month waste.
+Demo scan (pinned by `apps/api/tests/test_demo_flow.py`): 47 resources (43 roster + 4 log groups), 37 findings, ≈ $57k/month spend on the dashboard, ≈ $17.9k/month identified waste. Generator targets: $58k/month account spend (Cost Explorer incl. untracked services), $18.4k/month waste.
 
 | key | resource_id | name | region | env | spec | scenario / expected outcome | IaC location |
 |---|---|---|---|---|---|---|---|

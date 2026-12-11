@@ -142,6 +142,15 @@ async def test_demo_scan_log_retention_and_full_scream_test(client: httpx.AsyncC
     h = {"Authorization": f"Bearer {session['access_token']}"}
     assert (await _wait_job(client, h, session["initial_scan_job_id"]))["status"] == "completed"
 
+    # The published demo numbers (README, marketing pages, CONTRACTS.md): change them together.
+    dash = (await client.get("/dashboard/summary", headers=h)).json()
+    assert dash["resources_count"] == 47 and dash["findings_count"] == 37
+    assert f"{dash['identified_waste_monthly_usd'] / 1000:.1f}" == "17.9"
+    assert round(dash["monthly_cloud_spend_usd"] / 1000) == 57
+    every = (await client.get("/findings?limit=500&status=open,blocked_safety,ignored_by_policy,pr_created,merged,dismissed",
+                              headers=h)).json()
+    assert every["total"] == 37
+
     items = (await client.get("/findings?limit=500&status=open,blocked_safety", headers=h)).json()["items"]
     # The hidden-tax log group: 2,400 GB kept for 400 days at $0.03/GB-month, 92.5 % older than 30 days.
     logs = [f for f in items if f["finding_type"] == "log_no_retention"

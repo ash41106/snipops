@@ -121,3 +121,25 @@ async def test_concurrent_token_creation_respects_the_cap(client: httpx.AsyncCli
     assert sorted(r.status_code for r in burst) == [200, 409, 409, 409]
     active = [t for t in (await client.get("/auth/api-tokens", headers=h)).json()["items"] if not t["revoked"]]
     assert len(active) == MAX_ACTIVE_API_TOKENS
+
+
+async def test_token_cap_holds_when_requests_interleave(client: httpx.AsyncClient, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    from app.routers.auth import MAX_ACTIVE_API_TOKENS
+    from app.services import api_tokens
+
+    session = await register(client)
+    h = session["headers"]
+    for i in range(MAX_ACTIVE_API_TOKENS - 1):
+        assert (await client.post("/auth/api-tokens", json={"name": f"t{i}"}, headers=h)).status_code == 200
+    real = api_tokens.list_tokens
+
+    async def slow_list(*args, **kwargs):  # type: ignore[no-untyped-def]
+        out = await real(*args, **kwargs)
+        await asyncio.sleep(0.2)  # widen the read-then-write window
+        return out
+
+    monkeypatch.setattr(api_tokens, "list_tokens", slow_list)
+    burst = await asyncio.gather(*[client.post("/auth/api-tokens", json={"name": f"b{i}"}, headers=h) for i in range(3)])
+    assert sorted(r.status_code for r in burst) == [200, 409, 409], [r.text for r in burst]
