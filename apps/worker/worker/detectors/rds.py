@@ -162,6 +162,13 @@ def _rightsize(
             f"Read replica of {res.specs.get('replica_source')}: "
             "confirm replica lag stays within SLO after the resize."
         )
+    from worker.detectors.ec2 import _replay
+
+    replay = _replay(ctx, res, "rds", rec.current_type, rec.target_type)
+    if replay is not None and not replay["passed"]:
+        advisories.append(
+            f"Load replay FAILED on {rec.target_type}: recent telemetry would have saturated it. Review before merging."
+        )
     try:
         storage = ctx.catalog.rds_storage_monthly(
             res.region,
@@ -206,6 +213,7 @@ def _rightsize(
             "replica_source": res.specs.get("replica_source"),
             "engine": engine,
             "storage_monthly_usd": r2(storage) if storage is not None else None,
+            **({"replay": replay} if replay is not None else {}),
         },
         observation_window_days=an.window_days,
         memory_metric_available=True,

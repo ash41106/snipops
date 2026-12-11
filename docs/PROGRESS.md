@@ -176,6 +176,17 @@ Round 2 (committed, `a9709eb`):
   check, and only means something once someone runs `terraform apply` (SnipOps never applies).
 * `WEB_PORT` sets the web port in compose and `run.bat` (default 3100 there).
 
+## 4e. Differentiator features (branch `feat/differentiators`, started 2026-12-11)
+
+Built on a separate branch so the live trial checks (T+7 on ~2026-12-18, scan on ~2026-12-24) run on the
+untouched `main` code. Rules: no database migrations (new data lives in existing JSON columns), do not
+rebuild the Docker images or merge into `main` until both checks are done, test in `run.bat` (SQLite demo).
+
+* Done: **#2 Shadow load replay** (`apps/worker/worker/ml/replay.py`). EC2 and RDS rightsize findings replay
+  every telemetry sample against the target (CPU, memory when the agent is present, network baseline,
+  burstable CPU credits). Stored as `evidence.replay`; a failed replay adds an advisory; PRs get a
+  "Load Replay" section. Tests: `apps/worker/tests/test_replay.py`.
+
 ## 5. Open decisions for the owner
 
 * **License** — not chosen yet (all rights reserved by default). Options: MIT/Apache-2.0 (open core), BSL/ELv2 (source-available SaaS).

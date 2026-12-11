@@ -173,6 +173,17 @@ def _safety_section(finding: EvaluatedFinding) -> str:
     return "\n".join(lines)
 
 
+def _optional_sections(finding: EvaluatedFinding) -> list[str]:
+    """Extra proof sections that only appear when the finding carries the evidence."""
+    ev = finding.candidate.evidence or {}
+    out: list[str] = []
+    if isinstance(ev.get("replay"), dict):
+        from worker.ml.replay import replay_markdown
+
+        out.append(f"## Load Replay\n\n{replay_markdown(ev['replay'])}\n")
+    return out
+
+
 def build_pr(
     finding: EvaluatedFinding,
     resource: DiscoveredResource,
@@ -204,6 +215,7 @@ def build_pr(
         f"env: {resource.environment.value}) &middot; **Branch:** `{branch}`\n",
         *([f"## Shared Change\n\n{_shared_section(resource, shared, total)}"] if shared else []),
         f"## Telemetry Proof\n\n{_telemetry_section(finding)}\n",
+        *_optional_sections(finding),
         f"## Safety & Blast-Radius Verification\n\n{_safety_section(finding)}\n",
         f"## Validation Status\n\n{_validation_section(validation)}\n",
         f"## Proposed Change\n\n```diff\n{unified_diff.rstrip()}\n```\n",

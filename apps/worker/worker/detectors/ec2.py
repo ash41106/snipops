@@ -146,6 +146,29 @@ def _zombie(
     )
 
 
+def _replay(
+    ctx: DetectionContext, res: DiscoveredResource, kind: str, current: str, target: str
+) -> dict[str, Any] | None:
+    """Shadow load replay of the window against the target (None when it cannot run)."""
+    from worker.ml.replay import replay_rightsize
+
+    try:
+        lookup = ctx.catalog.ec2 if kind == "ec2" else ctx.catalog.rds
+        cur, tgt = lookup(res.region, current), lookup(res.region, target)
+        if cur is None or tgt is None:
+            return None
+        return replay_rightsize(
+            ctx.series.get(res.resource_id, {}),
+            current_type=current,
+            target_type=target,
+            current_spec=cur,
+            target_spec=tgt,
+        )
+    except Exception:  # the replay is extra proof; it must never break detection
+        log.exception("load replay failed for %s", res.resource_id)
+        return None
+
+
 def _rightsize(ctx: DetectionContext, res: DiscoveredResource, an: WorkloadAnalysis) -> CandidateFinding | None:
     from worker.domain import RecommendedAction
 
@@ -173,6 +196,12 @@ def _rightsize(ctx: DetectionContext, res: DiscoveredResource, an: WorkloadAnaly
         return None
     advisories = list(rec.notes)
     advisories += [f"Alternative: {a.target_type} — {a.reason}" for a in rec.alternatives]
+    replay = _replay(ctx, res, "ec2", rec.current_type, rec.target_type)
+    if replay is not None and not replay["passed"]:
+        advisories.append(
+            f"Load replay FAILED on {rec.target_type}: the last {replay['minutes_simulated']:,} minutes of "
+            "telemetry would have saturated it. Review before merging."
+        )
     return CandidateFinding(
         resource_id=res.resource_id,
         resource_type=ResourceType.EC2_INSTANCE,
@@ -203,6 +232,7 @@ def _rightsize(ctx: DetectionContext, res: DiscoveredResource, an: WorkloadAnaly
             "required_ram_gb": rec.constraints["required_ram_gb"],
             "size_steps_down": rec.size_steps_down,
             "savings_pct": r2(rec.savings_pct),
+            **({"replay": replay} if replay is not None else {}),
         },
         observation_window_days=an.window_days,
         memory_metric_available=rec.memory_metric_available,
