@@ -280,6 +280,12 @@ class GitHubAppVCSProvider(IVCSProvider):
             "simulated": False,
         }
 
+    async def comment_on_pr(self, repo_full_name: str, number: int, body_markdown: str) -> bool:
+        await self._api_call(
+            "POST", f"/repos/{repo_full_name}/issues/{int(number)}/comments", json={"body": body_markdown}
+        )
+        return True
+
     async def list_installation_repositories(self, installation_id: int | str) -> list[dict[str, Any]]:
         repos = await self._paginate(
             "/installation/repositories", key="repositories", installation_id=installation_id

@@ -439,6 +439,7 @@ class ScanConfig(_Model):
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     llm_enabled: bool = True
     is_demo: bool = False
+    team_rules: list[dict[str, Any]] = Field(default_factory=list)  # learned "keep"/"ignore" rules
 
 
 ScanStep = Literal[

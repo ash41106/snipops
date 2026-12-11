@@ -312,6 +312,13 @@ async def _run_scan(
 
         await asyncio.gather(*(_evaluate(c) for c in candidates))
         findings = apply_supersede([evaluated[c.key] for c in candidates if c.key in evaluated])
+        from worker.safety.team_rules import apply_team_rules, load_repo_rules
+
+        rules = [*load_repo_rules(iac_ctx.repo_dir, config.root_dir), *config.team_rules]
+        if rules:
+            matched = apply_team_rules(findings, by_id, rules, now)
+            if matched:
+                logger.info("team rules stood down on %d finding(s)", matched)
         await _emit(progress, "calculating_blast_radius", "completed", {"findings": len(findings)})
     finally:
         shutil.rmtree(workspace, ignore_errors=True)

@@ -12,7 +12,7 @@ from worker.pipeline import run_scan
 from worker.providers.factory import build_cloud_provider, build_vcs_provider
 
 from app.core.config import get_settings
-from app.db.models import CloudAccount, CloudResource, GitConnection, RemediationPR, WasteFinding
+from app.db.models import AuditLog, CloudAccount, CloudResource, GitConnection, RemediationPR, WasteFinding
 from app.db.session import tenant_session
 from app.services import ledger
 from app.services.common import (
@@ -27,6 +27,17 @@ from app.services.jobs import JobFailure, JobTracker
 logger = logging.getLogger(__name__)
 
 REPLACEABLE_STATUSES = {"open", "blocked_safety", "ignored_by_policy"}
+
+
+async def learned_team_rules(s: Any, org_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Rules the team taught SnipOps with ``/snipops keep|ignore`` (oldest first)."""
+    rows = (
+        await s.execute(
+            select(AuditLog.meta).where(AuditLog.org_id == org_id, AuditLog.action == "intent_rule_added")
+            .order_by(AuditLog.created_at)
+        )
+    ).scalars().all()
+    return [dict(m["rule"]) for m in rows if isinstance(m, dict) and isinstance(m.get("rule"), dict)]
 
 
 def _finding_fields(ev: EvaluatedFinding) -> dict[str, Any]:
@@ -177,6 +188,7 @@ async def run_scan_job(org_id: uuid.UUID, tracker: JobTracker, payload: dict[str
             )
         ).scalars().first()
         policy = policy_config(await get_or_create_policy(s, org_id))
+        team_rules = await learned_team_rules(s, org_id)
         applied = await ledger.applied_changes(s, org_id)
         for acc in accounts:
             acc.status = "scanning"
@@ -206,6 +218,7 @@ async def run_scan_job(org_id: uuid.UUID, tracker: JobTracker, payload: dict[str
                 policy=policy,
                 llm_enabled=bool(settings.anthropic_api_key),
                 is_demo=acc.provider == "demo_aws",
+                team_rules=team_rules,
             )
             result = await run_scan(cloud=cloud, vcs=vcs, config=config, progress=progress)
             async with tenant_session(org_id) as s:

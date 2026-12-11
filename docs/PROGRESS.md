@@ -206,6 +206,15 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   exact patch, and open a validated PR (the only write; nothing changes in AWS). Auth by token, login or demo.
   Tests: `apps/mcp/test_snipops_mcp.py` (also run by `run.bat test`). Not yet tried against a running API
   (the Docker stack holds the live trial data; try it on run.bat later).
+* Done: **#6 Negotiator** (`apps/worker/worker/safety/team_rules.py`, webhook `issue_comment`). A reply
+  `/snipops keep|ignore <reason> [until YYYY-MM-DD]` on a SnipOps PR stores a rule (audit log action
+  `intent_rule_added`, no migration), dismisses the finding and answers in the thread with a counter-proposal
+  (scheduled scaling for seasonal reasons, pilot-light for DR). Bots are ignored. Every scan loads the learned
+  rules plus `.snipops/intent.yaml` from the repo; a match sets the finding to `ignored_by_policy` with a
+  `team_rule` breakdown item quoting the reason (score unchanged); rules with `until` expire. Closing a PR no
+  longer reopens a finding that a rule dismissed.
+  - To use it live, the GitHub App needs the **Issue comments** event and **Issues: read & write** (for the
+    reply). Not changed on `snipops-trial-ash` yet (after the tests).
 
 ## 5. Open decisions for the owner
 

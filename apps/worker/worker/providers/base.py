@@ -124,6 +124,10 @@ class IVCSProvider(ABC):
         "head_sha": str, "simulated": bool}``.
         """
 
+    async def comment_on_pr(self, repo_full_name: str, number: int, body_markdown: str) -> bool:
+        """Reply in a pull request thread. Optional; providers without it return ``False``."""
+        return False
+
 
 class ProviderError(RuntimeError):
     """Raised by providers for unrecoverable upstream errors (after retries)."""

@@ -14,7 +14,7 @@ from worker.providers.github_live import verify_webhook_signature
 
 from app.core.config import get_settings
 from app.core.errors import ApiError
-from app.db.models import RemediationPR, WasteFinding
+from app.db.models import CloudResource, GitConnection, RemediationPR, WasteFinding
 from app.db.session import tenant_session
 from app.db.system import find_pr_by_repo_number
 from app.services.common import add_audit, now_utc, shared_patch_findings
@@ -48,6 +48,8 @@ async def github_webhook(request: Request) -> JSONResponse:
     delivery = request.headers.get("x-github-delivery")
     if event == "ping":
         return JSONResponse({"status": "ok", "event": "ping"})
+    if event == "issue_comment":
+        return await _issue_comment(body, delivery)
     if event != "pull_request":
         return JSONResponse({"status": "ignored", "reason": f"event {event!r} not handled"}, status_code=202)
     try:
@@ -87,7 +89,8 @@ async def github_webhook(request: Request) -> JSONResponse:
         elif action == "closed":
             new_state = "closed"
             pr.pr_state = "closed"
-            finding.status = "open"
+            if finding.status != "dismissed":  # a "/snipops keep" reply already dismissed it
+                finding.status = "open"
         elif action == "reopened":
             new_state = "open"
             pr.pr_state = "open"
@@ -108,3 +111,71 @@ async def github_webhook(request: Request) -> JSONResponse:
     if new_state == "merged":
         logger.info("PR %s merged; T+7d / T+30d verification scheduled by the ledger beat", pr_id)
     return JSONResponse({"status": "processed" if new_state else "ignored", "pr_id": str(pr_id), "pr_state": new_state})
+
+
+async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
+    """``/snipops keep|ignore <reason> [until YYYY-MM-DD]`` on a SnipOps PR: learn the rule, stand down,
+    and answer in the thread with a counter-proposal."""
+    from worker.safety.team_rules import counter_proposal, parse_command, rule_for_finding
+
+    try:
+        payload = json.loads(body)
+        action = str(payload["action"])
+        issue = payload["issue"]
+        comment = payload["comment"]
+        repo = str(payload["repository"]["full_name"])
+        number = int(issue["number"])
+        sender = payload.get("sender") or {}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ApiError(400, "invalid_payload", "Malformed issue_comment payload") from exc
+    if action != "created" or not issue.get("pull_request") or str(sender.get("type")) == "Bot":
+        return JSONResponse({"status": "ignored", "reason": "not a new human comment on a pull request"}, status_code=202)
+    command = parse_command(str(comment.get("body") or ""))
+    if command is None:
+        return JSONResponse({"status": "ignored", "reason": "no /snipops command"}, status_code=202)
+    ref = await find_pr_by_repo_number(repo, number)
+    if ref is None:
+        return JSONResponse({"status": "ignored", "reason": "not a SnipOps pull request"}, status_code=202)
+    pr_id, org_id = ref
+    author = sender.get("login")
+    async with tenant_session(org_id) as s:
+        pr = (
+            await s.execute(select(RemediationPR).where(RemediationPR.id == pr_id, RemediationPR.org_id == org_id))
+        ).scalar_one()
+        finding = (
+            await s.execute(select(WasteFinding).where(WasteFinding.id == pr.finding_id, WasteFinding.org_id == org_id))
+        ).scalar_one()
+        resource = (
+            await s.execute(
+                select(CloudResource).where(CloudResource.id == finding.resource_id, CloudResource.org_id == org_id)
+            )
+        ).scalar_one()
+        mapping = finding.iac_mapping or {}
+        rule = rule_for_finding(
+            command, resource_id=resource.resource_id, tf_address=mapping.get("tf_address"),
+            name=resource.name, author=author, source=f"{repo}#{number}",
+        )
+        finding.status = "dismissed"
+        finding.dismissed_reason = f"Team rule ({command['verb']}): {command['reason']}"
+        add_audit(
+            s, org_id=org_id, actor_type="webhook", action="intent_rule_added", target_id=str(finding.id),
+            metadata={"rule": rule, "repo": repo, "pr_number": number, "delivery": delivery},
+        )
+        reply = counter_proposal(
+            {"recommended_action": finding.recommended_action, "resource_type": resource.resource_type,
+             "monthly_savings_usd": float(finding.monthly_savings_usd or 0)},
+            str(comment.get("body") or ""),
+        )
+        git = (
+            await s.execute(select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at))
+        ).scalars().first()
+    replied = False
+    if git is not None:
+        try:
+            from worker.providers.factory import build_vcs_provider
+
+            vcs = build_vcs_provider(git, get_settings())
+            replied = await vcs.comment_on_pr(repo, number, reply + "\n\nYou can close this pull request.")
+        except Exception as exc:  # the rule is saved either way; the reply is a courtesy
+            logger.warning("could not reply on %s#%s: %s", repo, number, exc)
+    return JSONResponse({"status": "processed", "rule": rule, "replied": replied})

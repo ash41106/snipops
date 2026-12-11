@@ -75,3 +75,52 @@ async def test_merge_event_updates_pr_and_finding(client: httpx.AsyncClient) -> 
     logs = (await client.get("/audit-logs?action=pr_merged", headers=session["headers"])).json()
     assert logs["items"][0]["actor_type"] == "webhook"
     assert logs["items"][0]["metadata"]["sender"] == "octocat"
+
+
+async def test_snipops_keep_comment_learns_a_rule(client: httpx.AsyncClient) -> None:
+    from app.services.scans import learned_team_rules
+
+    session = await register(client)
+    oid = uuid.UUID(session["org"]["id"])
+    ids = await seed_finding(session["org"]["id"])
+    repo = f"acme-{uuid.uuid4().hex[:6]}/infra"
+    async with tenant_session(oid) as s:
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.org_id == oid))).scalar_one()
+        pr.repo_full_name = repo
+        number = pr.pr_number
+        finding = (await s.execute(select(WasteFinding).where(WasteFinding.org_id == oid))).scalar_one()
+        finding.status = "pr_created"
+
+    def comment(text: str, sender_type: str = "User") -> dict[str, object]:
+        return {
+            "action": "created",
+            "issue": {"number": number, "pull_request": {"url": "x"}},
+            "comment": {"body": text},
+            "repository": {"full_name": repo},
+            "sender": {"login": "priya", "type": sender_type},
+        }
+
+    body, headers = _signed(comment("looks fine to me"), "issue_comment")
+    assert (await client.post("/webhooks/github", content=body, headers=headers)).json()["status"] == "ignored"
+    body, headers = _signed(comment("/snipops keep warm for Diwali", "Bot"), "issue_comment")
+    assert (await client.post("/webhooks/github", content=body, headers=headers)).json()["status"] == "ignored"
+
+    body, headers = _signed(comment("Thanks, but\n/snipops keep warm for the Diwali sale until 2027-01-15"), "issue_comment")
+    resp = await client.post("/webhooks/github", content=body, headers=headers)
+    assert resp.status_code == 200, resp.text
+    rule = resp.json()["rule"]
+    assert rule["verb"] == "keep" and rule["until"] == "2027-01-15"
+    assert rule["reason"] == "warm for the Diwali sale" and rule["author"] == "priya"
+    detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
+    assert detail["status"] == "dismissed" and "Diwali" in detail["dismissed_reason"]
+    async with tenant_session(oid) as s:
+        rules = await learned_team_rules(s, oid)
+    assert [r["reason"] for r in rules] == ["warm for the Diwali sale"]
+
+    # Closing the PR afterwards must not reopen the dismissed finding.
+    close = {"action": "closed", "number": number, "pull_request": {"number": number, "merged": False},
+             "repository": {"full_name": repo}, "sender": {"login": "priya"}}
+    body, headers = _signed(close)
+    assert (await client.post("/webhooks/github", content=body, headers=headers)).status_code == 200
+    detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
+    assert detail["status"] == "dismissed"
