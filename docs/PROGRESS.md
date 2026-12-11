@@ -167,6 +167,8 @@ Round 2 (committed, `a9709eb`):
 * Done 2026-12-11: PR #6 merged on GitHub (webhook recorded it; all four module findings `merged`), then
   `terraform apply` in CloudShell changed the four 1 GiB volumes gp2 → gp3 in place (0 added, 4 changed, 0 destroyed).
   The CloudShell copy of the trial repo is not a git clone, so merged changes are applied there by hand.
+* Done 2026-12-11: Cost Explorer resource-level data at daily granularity turned on for EC2-Other only (EBS volumes
+  bill there); hourly left off. AWS says data arrives within 48 hours; settings are locked until 2026-12-13.
 * Slow network (about 24 kB/s) broke three image rebuilds; pip now waits 120 s with 10 retries. The running api and
   worker images were patched by layering the changed files on the old images; rebuild properly when the network allows.
 * Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
