@@ -122,20 +122,43 @@ def _expired(rule: dict[str, Any], now: datetime) -> bool:
 
 
 def _matches(rule: dict[str, Any], finding: EvaluatedFinding, resource: DiscoveredResource) -> bool:
+    return rule_matches(
+        rule, resource_id=resource.resource_id, tf_address=finding.iac_mapping.tf_address,
+        name=resource.name, finding_type=finding.candidate.finding_type.value, tags=resource.tags,
+    )
+
+
+def matching_rule(
+    rules: list[dict[str, Any]], now: datetime, *, resource_id: str, tf_address: str | None, name: str | None,
+    finding_type: str, tags: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The first unexpired rule covering these raw fields (used outside a scan, e.g. before a delete PR)."""
+    for r in rules:
+        if not _expired(r, now) and rule_matches(r, resource_id=resource_id, tf_address=tf_address, name=name,
+                                                 finding_type=finding_type, tags=tags):
+            return r
+    return None
+
+
+def rule_matches(
+    rule: dict[str, Any], *, resource_id: str, tf_address: str | None, name: str | None, finding_type: str,
+    tags: dict[str, Any] | None,
+) -> bool:
     m = rule.get("match") or {}
     if not m:
         return False
+    tags = tags or {}
     checks: list[bool] = []
     if "resource_id" in m:
-        checks.append(str(m["resource_id"]) == resource.resource_id)
+        checks.append(str(m["resource_id"]) == resource_id)
     if "tf_address" in m:
-        checks.append(str(m["tf_address"]) == (finding.iac_mapping.tf_address or ""))
+        checks.append(str(m["tf_address"]) == (tf_address or ""))
     if "name" in m:
-        checks.append(fnmatch.fnmatch(resource.name or "", str(m["name"])))
+        checks.append(fnmatch.fnmatch(name or "", str(m["name"])))
     if "finding_type" in m:
-        checks.append(str(m["finding_type"]) == finding.candidate.finding_type.value)
+        checks.append(str(m["finding_type"]) == finding_type)
     if "tag" in m and isinstance(m["tag"], dict):
-        checks.append(all(resource.tags.get(k) == str(v) for k, v in m["tag"].items()))
+        checks.append(all(tags.get(k) == str(v) for k, v in m["tag"].items()))
     # A learned rule names both the resource id and its address: either one identifies it
     # (the address survives a re-create, the id survives a refactor).
     if "resource_id" in m and "tf_address" in m and set(m) <= {"resource_id", "tf_address"}:

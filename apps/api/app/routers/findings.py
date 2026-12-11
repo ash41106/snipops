@@ -461,12 +461,16 @@ async def scream_test_start(finding_id: str, body: ScreamBody | None = None, ctx
 @router.post("/findings/{finding_id}/scream-test/finish")
 async def scream_test_finish(finding_id: str, ctx: Ctx = engineer) -> dict[str, Any]:
     """Stage 3: nobody screamed during the wait, open the delete PR."""
+    from app.services.remediation import scream_guard
     from app.services.scream import scream_state
 
     fid = _uuid(finding_id, "finding")
     async with ctx.tx() as s:
         finding, resource = await _scream_rows(s, ctx, fid)
         state = await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        guard = await scream_guard(s, ctx.org_id, finding, resource)
+        if guard:
+            raise conflict(guard[0], f"Scream test cannot delete: {guard[1]}")
         if state["stage"] != "ready":
             raise conflict("scream_not_ready", f"Scream test is {state['stage']}, not ready to delete")
         add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="scream_test_finish_requested",

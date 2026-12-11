@@ -23,6 +23,11 @@ const STAGE: Record<ScreamStage, { label: string; tone: Tone; text: string }> = 
   waiting: { label: "waiting", tone: "warn", text: "The instance is stopped. If anyone needs it back, revert the stop PR." },
   awaiting_scan: { label: "wait over", tone: "warn", text: "Run a scan to confirm it is still stopped before deleting." },
   screamed: { label: "someone screamed", tone: "bad", text: "It is running again since the stop. SnipOps will not offer the delete." },
+  blocked: {
+    label: "delete blocked",
+    tone: "bad",
+    text: "Nobody screamed, but a safety check now blocks the delete. Resolve it first.",
+  },
   ready: { label: "nobody screamed", tone: "good", text: "Stopped for the whole wait and nobody started it. Safe to delete." },
   deleting: { label: "delete PR open", tone: "info", text: "Review and merge the delete PR." },
   finished: { label: "deleted", tone: "good", text: "The scream test is complete." },
@@ -70,8 +75,9 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
   };
 
   const s = q.data;
-  if (!s || s.stage === "unavailable") return null;
+  if (!s) return null;
   const meta = STAGE[s.stage];
+  const unavailable = s.stage === "unavailable" || !s.supported;
   const working = busy || !!jobId;
   const prId = s.finish_pr_id ?? s.stop_pr_id;
 
@@ -79,13 +85,18 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
     <GlassPanel>
       <PanelHeader title="Scream test" description="Stop, wait, then delete" actions={<Pill tone={meta.tone}>{meta.label}</Pill>} />
       <div className="space-y-3 px-5 pb-4 pt-3 text-xs">
-        <p className="leading-relaxed text-muted-foreground">{meta.text}</p>
+        {meta.text && <p className="leading-relaxed text-muted-foreground">{meta.text}</p>}
+        {unavailable && s.reason && (
+          <p className="leading-relaxed text-muted-foreground">
+            Scream test unavailable: <span className="font-medium text-foreground">{s.reason}</span>
+          </p>
+        )}
         {s.ends_at && (s.stage === "waiting" || s.stage === "awaiting_scan") && (
           <p className="flex items-center gap-1.5 font-medium">
             <Hourglass className="size-3.5" /> Wait ends {new Date(s.ends_at).toLocaleDateString()}
           </p>
         )}
-        {s.stage === "available" && (
+        {s.stage === "available" && !unavailable && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Wait</span>
             {WAITS.map((d) => (
@@ -96,13 +107,13 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
             ))}
           </div>
         )}
-        {s.stage === "available" && (
+        {s.stage === "available" && !unavailable && (
           <Button className={`${blackPill} w-full`} disabled={!canAct || working}
             onClick={() => run(() => api.findings.screamStart(finding.id, wait))}>
             <PowerOff /> {working ? "Opening stop PR…" : `Start ${wait}-day scream test`}
           </Button>
         )}
-        {s.stage === "ready" && (
+        {s.stage === "ready" && !unavailable && (
           <Button className={`${blackPill} w-full`} disabled={!canAct || working}
             onClick={() => run(() => api.findings.screamFinish(finding.id))}>
             <Trash2 /> {working ? "Opening delete PR…" : "Open the delete PR"}

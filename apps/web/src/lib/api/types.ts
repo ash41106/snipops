@@ -594,6 +594,7 @@ export interface GithubCallbackResult {
 export type ScreamStage =
   | "unavailable"
   | "available"
+  | "blocked"
   | "stopping"
   | "waiting"
   | "awaiting_scan"

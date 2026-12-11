@@ -23,7 +23,12 @@ def _stage_of(pr: RemediationPR) -> str | None:
 
 
 async def scream_state(s: Any, org_id: Any, finding: WasteFinding, resource: CloudResource, now: datetime) -> dict[str, Any]:
+    from app.services.remediation import scream_guard
+
     reason = st.unsupported_reason_raw(finding.finding_type, finding.iac_mapping)
+    guard = await scream_guard(s, org_id, finding, resource)
+    if reason is None and guard is not None:
+        reason = guard[1]
     prs = (
         await s.execute(
             select(RemediationPR).where(RemediationPR.org_id == org_id, RemediationPR.finding_id == finding.id)
@@ -63,7 +68,7 @@ async def scream_state(s: Any, org_id: Any, finding: WasteFinding, resource: Clo
     elif now < ends:
         out["stage"] = "waiting"
     elif seen is not None and seen >= ends and state == "stopped":
-        out["stage"] = "ready"
+        out["stage"] = "ready" if guard is None else "blocked"
     else:
         out["stage"] = "awaiting_scan"  # the wait is over; a scan must confirm it is still stopped
     return out

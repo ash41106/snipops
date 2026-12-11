@@ -244,6 +244,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
 
 * Review fixes (2026-12-11):
   - Negotiator: only OWNER/MEMBER/COLLABORATOR comments teach rules (others audit-logged as `intent_rule_skipped`); only open/pr_created/blocked_safety findings get dismissed; repeat deliveries or comment ids are ignored.
+  - Scream test: the delete PR re-runs protected-tag, safety-gate, Terraform-reference and team-rule checks in the route and the job; blocked/ignored/dismissed/protected/override-needed findings show the scream test as unavailable with the reason (UI card shows it; new `blocked` stage).
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.

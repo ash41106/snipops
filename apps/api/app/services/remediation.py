@@ -131,6 +131,44 @@ async def authorize_remediation(
     return finding
 
 
+SCREAM_BLOCKING_STATUSES = {"blocked_safety", "ignored_by_policy", "dismissed"}
+
+
+async def scream_guard(
+    session: AsyncSession, org_id: uuid.UUID, finding: WasteFinding, resource: CloudResource
+) -> tuple[str, str] | None:
+    """The remediation checks a scream test must pass at every stage (``authorize_remediation`` without the
+    status / existing-PR checks): finding status, protected tags, safety gate, references and team rules."""
+    from datetime import UTC, datetime
+
+    from worker.safety.team_rules import matching_rule
+
+    from app.services.scans import learned_team_rules
+
+    if finding.status in SCREAM_BLOCKING_STATUSES:
+        return "not_remediable", f"the finding is {finding.status}"
+    policy = await get_or_create_policy(session, org_id)
+    if find_protected_tag(resource.tags or {}, policy.protected_tags or {}):
+        return "protected_resource", "the resource carries a protected tag"
+    if needs_override(finding, policy.min_safety_score_manual_pr):
+        return "safety_blocked", (
+            f"the safety gate blocks it (score {finding.safety_score:.3f}, manual-PR threshold "
+            f"{policy.min_safety_score_manual_pr:.2f})"
+        )
+    broken = broken_references(finding)
+    if broken:
+        return "breaks_terraform", broken
+    mapping = finding.iac_mapping or {}
+    rule = matching_rule(
+        await learned_team_rules(session, org_id), datetime.now(UTC), resource_id=resource.resource_id,
+        tf_address=mapping.get("tf_address"), name=resource.name, finding_type=finding.finding_type,
+        tags=resource.tags,
+    )
+    if rule is not None:
+        return "team_rule", f"a team rule says {rule.get('verb')}: {rule.get('reason')}"
+    return None
+
+
 def _validation_logs(validation: dict[str, Any] | None) -> str:
     lines: list[str] = []
     for step in (validation or {}).get("steps", []):
@@ -185,6 +223,10 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
         blocked = shared_conflict(siblings)
         if blocked:
             raise JobFailure(blocked[1])
+        if finishing:
+            guard = await scream_guard(s, org_id, finding, resource)
+            if guard:
+                raise JobFailure(f"Scream test cannot delete: {guard[1]}")
         sibling_ids = [f.id for f, _ in siblings]
         shared = [
             {"resource_id": r.resource_id, "name": r.name, "monthly_savings_usd": float(f.monthly_savings_usd)}

@@ -125,3 +125,89 @@ async def test_demo_scream_test_skips_the_wait(client: httpx.AsyncClient) -> Non
     await _resource(ids, "stopped", seen_days_ago=0)
     st = (await client.get(f"/findings/{ids['finding_id']}/scream-test", headers=session["headers"])).json()
     assert st["stage"] == "ready"
+
+
+async def _ready(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], str, dict[str, str]]:
+    from app.routers import findings as fr
+
+    async def fake_submit(*_: Any, **__: Any) -> uuid.UUID:
+        return uuid.uuid4()
+
+    monkeypatch.setattr(fr.runner, "submit", fake_submit)
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    await _stop_pr(ids, merged_days_ago=20)
+    await _resource(ids, "stopped", seen_days_ago=0)
+    url = f"/findings/{ids['finding_id']}/scream-test"
+    assert (await client.get(url, headers=session["headers"])).json()["stage"] == "ready"
+    return ids, url, session["headers"]
+
+
+async def test_scream_finish_rechecks_protected_tag(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    ids, url, h = await _ready(client, monkeypatch)
+    async with tenant_session(ids["oid"]) as s:
+        r = (await s.execute(select(CloudResource).where(CloudResource.id == ids["resource"]))).scalar_one()
+        r.tags = {"finops-ignore": "true"}
+    st = (await client.get(url, headers=h)).json()
+    assert st["stage"] == "blocked" and not st["supported"] and "protected" in st["reason"]
+    resp = await client.post(url + "/finish", headers=h)
+    assert resp.status_code == 409
+
+
+async def test_scream_finish_rechecks_safety_and_team_rules(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids, url, h = await _ready(client, monkeypatch)
+    async with tenant_session(ids["oid"]) as s:
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.safety_score = 0.1
+    assert (await client.post(url + "/finish", headers=h)).status_code == 409
+    async with tenant_session(ids["oid"]) as s:
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.safety_score = 0.95
+        s.add(AuditLog(org_id=ids["oid"], actor_type="webhook", action="intent_rule_added", target_id=str(f.id),
+                       meta={"rule": {"match": {"resource_id": "i-0abc"}, "verb": "keep", "reason": "DR box"}}))
+    resp = await client.post(url + "/finish", headers=h)
+    assert resp.status_code == 409 and "DR box" in resp.text
+
+
+@pytest.mark.parametrize("status", ["blocked_safety", "ignored_by_policy", "dismissed"])
+async def test_scream_unavailable_for_blocked_statuses(client: httpx.AsyncClient, status: str) -> None:
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    async with tenant_session(ids["oid"]) as s:
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.status = status
+    url = f"/findings/{ids['finding_id']}/scream-test"
+    st = (await client.get(url, headers=session["headers"])).json()
+    assert st["stage"] == "unavailable" and not st["supported"] and status in st["reason"]
+    assert (await client.post(url, headers=session["headers"])).status_code == 409
+
+
+async def test_scream_unavailable_when_override_needed(client: httpx.AsyncClient) -> None:
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    async with tenant_session(ids["oid"]) as s:
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.safety_score = 0.2
+    st = (await client.get(f"/findings/{ids['finding_id']}/scream-test", headers=session["headers"])).json()
+    assert st["stage"] == "unavailable" and "safety gate" in st["reason"]
+
+
+async def test_scream_finish_job_rechecks_guard(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.jobs import JobFailure
+    from app.services.remediation import run_remediation_job
+
+    ids, _url, _h = await _ready(client, monkeypatch)
+    async with tenant_session(ids["oid"]) as s:
+        r = (await s.execute(select(CloudResource).where(CloudResource.id == ids["resource"]))).scalar_one()
+        r.tags = {"finops-ignore": "true"}
+
+    class _Tracker:
+        async def update(self, *_: Any, **__: Any) -> None:
+            return None
+
+    with pytest.raises(JobFailure, match="protected"):
+        await run_remediation_job(ids["oid"], _Tracker(), {  # type: ignore[arg-type]
+            "finding_id": ids["finding_id"], "user_id": None,
+            "scream": {"stage": "finish", "wait_days": 14, "stopped_at": None}})
