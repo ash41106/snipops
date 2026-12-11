@@ -366,8 +366,9 @@ def _snapshot(
 # --------------------------------------------------------------------------------------
 
 
-# CloudWatch Logs storage, USD per GB-month (Standard class; Infrequent Access is half). The public
-# price is $0.03 in most regions; it is an estimate, the scan never bills from it.
+# CloudWatch Logs storage, USD per GB-month (Standard class; Infrequent Access is half). Per-region
+# prices live in ``worker.detectors.hidden_tax.LOG_STORAGE_USD_PER_GB_MONTH``; this is the fallback.
+# It is an estimate, the scan never bills from it.
 LOGS_STORAGE_USD_PER_GB = 0.03
 LOGS_IA_FACTOR = 0.5
 
@@ -378,7 +379,11 @@ def _log_group(raw: dict[str, Any], region: str, account: str) -> DiscoveredReso
         return None
     stored = float(raw.get("storedBytes") or 0)
     klass = str(raw.get("logGroupClass") or "STANDARD")
-    rate = LOGS_STORAGE_USD_PER_GB * (LOGS_IA_FACTOR if klass == "INFREQUENT_ACCESS" else 1.0)
+    from worker.detectors.hidden_tax import log_storage_price
+
+    rate = log_storage_price(region) * (LOGS_IA_FACTOR if klass == "INFREQUENT_ACCESS" else 1.0)
+    raw_tags = raw.get("tags")
+    tags = {str(k): str(v) for k, v in raw_tags.items()} if isinstance(raw_tags, dict) else {}
     created_ms = raw.get("creationTime")
     created = datetime.fromtimestamp(created_ms / 1000, tz=UTC) if isinstance(created_ms, int | float) else None
     arn = str(raw.get("arn") or f"arn:aws:logs:{region}:{account}:log-group:{name}").removesuffix(":*")
@@ -389,7 +394,8 @@ def _log_group(raw: dict[str, Any], region: str, account: str) -> DiscoveredReso
         region=region,
         account_id=account,
         name=str(name),
-        environment=infer_environment({}, str(name)),
+        tags=tags,
+        environment=infer_environment(tags, str(name)),
         specs={
             "retention_in_days": raw.get("retentionInDays"),
             "stored_bytes": int(stored),

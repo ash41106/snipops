@@ -128,3 +128,34 @@ def test_planner_adds_retention_attribute():
     assert plan.ok, plan.reasoning
     [op] = plan.ops
     assert op.op == "add_attribute" and op.attr == "retention_in_days" and op.value == "30"
+
+
+def test_keep_or_compliance_tags_skip_the_retention_finding():
+    def tagged(name, tags):
+        g = _group(name, stored_gb=100, age_days=300)
+        return g.model_copy(update={"tags": tags})
+
+    kept = [
+        tagged("/app/a", {"retention": "7y"}),
+        tagged("/app/b", {"Compliance": "pci"}),
+        tagged("/app/c", {"keep": "true"}),
+        tagged("/app/d", {"purpose": "SOX evidence"}),
+        tagged("/app/e", {"legal-hold": "yes"}),
+    ]
+    assert asyncio.run(detect(_ctx(kept))) == []
+    # a falsy keep tag or an unrelated tag does not protect the group
+    loose = [tagged("/app/f", {"keep": "false"}), tagged("/app/g", {"team": "web"})]
+    assert len(asyncio.run(detect(_ctx(loose)))) == 2
+
+
+def test_log_storage_price_is_per_region_with_fallback():
+    from worker.detectors.hidden_tax import LOG_STORAGE_FALLBACK_USD, log_storage_price
+
+    assert log_storage_price("us-east-1") == 0.03
+    assert log_storage_price("sa-east-1") > 0.03
+    assert log_storage_price("xx-nowhere-9") == LOG_STORAGE_FALLBACK_USD == log_storage_price(None)
+    g = _log_group({"logGroupName": "/x", "storedBytes": int(100e9),
+                    "creationTime": int((NOW - timedelta(days=300)).timestamp() * 1000),
+                    "tags": {"Compliance": "hipaa"}}, "sa-east-1", "123456789012")
+    assert g.specs["usd_per_gb_month"] == log_storage_price("sa-east-1") and g.tags == {"Compliance": "hipaa"}
+    assert asyncio.run(detect(_ctx([g]))) == []

@@ -36,6 +36,41 @@ log = logging.getLogger(__name__)
 
 RETENTION_DAYS = 30
 LONG_LIVED = re.compile(r"audit|cloudtrail|compliance|security|forensic", re.IGNORECASE)
+# Tags that say "this group is kept on purpose": a retention / legal-hold / keep marker, or any tag
+# whose value mentions audit, compliance etc.
+KEEP_TAG_KEYS = re.compile(r"^(retention|retain|retention[-_ ]?(policy|days|period)|keep|do[-_ ]?not[-_ ]?delete|"
+                           r"legal[-_ ]?hold|compliance|data[-_ ]?retention)$", re.IGNORECASE)
+KEEP_TAG_VALUES = re.compile(r"audit|cloudtrail|compliance|security|forensic|legal|regulat|sox|pci|hipaa|gdpr|"
+                             r"retain|keep|do[-_ ]?not[-_ ]?delete", re.IGNORECASE)
+_FALSEY = {"", "false", "no", "0", "none", "off"}
+# CloudWatch Logs stored-data price (USD per GB-month, standard class) by region; the saving comes from
+# no longer storing old events. Unknown regions use the fallback.
+LOG_STORAGE_USD_PER_GB_MONTH: dict[str, float] = {
+    "us-east-1": 0.03, "us-east-2": 0.03, "us-west-1": 0.03, "us-west-2": 0.03,
+    "ca-central-1": 0.033, "sa-east-1": 0.0405,
+    "eu-west-1": 0.03, "eu-west-2": 0.0315, "eu-west-3": 0.0315, "eu-central-1": 0.0324, "eu-north-1": 0.0315,
+    "eu-south-1": 0.0315,
+    "ap-south-1": 0.0336, "ap-southeast-1": 0.033, "ap-southeast-2": 0.033, "ap-northeast-1": 0.033,
+    "ap-northeast-2": 0.0324, "ap-northeast-3": 0.033, "ap-east-1": 0.0363,
+    "me-south-1": 0.0363, "af-south-1": 0.0363,
+}
+LOG_STORAGE_FALLBACK_USD = 0.03
+
+
+def log_storage_price(region: str | None) -> float:
+    return LOG_STORAGE_USD_PER_GB_MONTH.get(str(region or ""), LOG_STORAGE_FALLBACK_USD)
+
+
+def _kept_on_purpose(res: DiscoveredResource) -> bool:
+    if LONG_LIVED.search(res.resource_id) or LONG_LIVED.search(res.name or ""):
+        return True
+    for key, value in (res.tags or {}).items():
+        v = str(value or "").strip()
+        if KEEP_TAG_KEYS.match(str(key).strip()) and v.lower() not in _FALSEY:
+            return True
+        if LONG_LIVED.search(str(key)) or KEEP_TAG_VALUES.search(v):
+            return True
+    return False
 NAT_ENDPOINT_MIN_GB_30D = 10.0
 GB = 1e9
 _GATEWAY_SERVICES = ("s3", "dynamodb")
@@ -43,7 +78,7 @@ _GATEWAY_SERVICES = ("s3", "dynamodb")
 
 def _log_retention(ctx: DetectionContext, res: DiscoveredResource) -> CandidateFinding | None:
     specs = res.specs
-    if specs.get("retention_in_days") is not None or LONG_LIVED.search(res.resource_id):
+    if specs.get("retention_in_days") is not None or _kept_on_purpose(res):
         return None
     stored_gb = float(specs.get("stored_bytes") or 0) / GB
     if stored_gb <= 0 or res.created_at is None:
@@ -52,7 +87,10 @@ def _log_retention(ctx: DetectionContext, res: DiscoveredResource) -> CandidateF
     if age_days <= RETENTION_DAYS:
         return None
     old_share = 1.0 - RETENTION_DAYS / age_days
-    rate = float(specs.get("usd_per_gb_month") or 0.03)
+    try:
+        rate = float(specs.get("usd_per_gb_month") or 0) or log_storage_price(res.region)
+    except (TypeError, ValueError):
+        rate = log_storage_price(res.region)
     current = stored_gb * rate
     savings = current * old_share
     return CandidateFinding(
