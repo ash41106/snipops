@@ -17,8 +17,8 @@ that server. Everything else keeps the normal flow.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from worker.domain import EvaluatedFinding, FindingType, PatchOp
