@@ -167,6 +167,22 @@ async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
                 comment_id is not None and meta.get("comment_id") == comment_id
             ):
                 return JSONResponse({"status": "ignored", "reason": "duplicate delivery"}, status_code=202)
+        if command.get("error"):
+            add_audit(
+                s, org_id=org_id, actor_type="webhook", action="intent_rule_rejected", target_id=str(pr_id),
+                metadata={"error": command["error"], "author": author, "repo": repo, "pr_number": number,
+                          "delivery": delivery, "comment_id": comment_id},
+            )
+            git = (
+                await s.execute(
+                    select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at)
+                )
+            ).scalars().first()
+            replied = await _reply(git, repo, number, (
+                f"SnipOps did not save that rule: {command['error']} Nothing changed. Reply again with "
+                f"`/snipops {command['verb']} <reason> until YYYY-MM-DD` (a future date) or without `until`."
+            ))
+            return JSONResponse({"status": "rejected", "error": command["error"], "replied": replied})
         pr = (
             await s.execute(select(RemediationPR).where(RemediationPR.id == pr_id, RemediationPR.org_id == org_id))
         ).scalar_one()
@@ -199,13 +215,19 @@ async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
         git = (
             await s.execute(select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at))
         ).scalars().first()
-    replied = False
-    if git is not None:
-        try:
-            from worker.providers.factory import build_vcs_provider
-
-            vcs = build_vcs_provider(git, get_settings())
-            replied = await vcs.comment_on_pr(repo, number, reply + "\n\nYou can close this pull request.")
-        except Exception as exc:  # the rule is saved either way; the reply is a courtesy
-            logger.warning("could not reply on %s#%s: %s", repo, number, exc)
+    replied = await _reply(git, repo, number, reply + "\n\nYou can close this pull request.")
     return JSONResponse({"status": "processed", "rule": rule, "replied": replied})
+
+
+async def _reply(git: GitConnection | None, repo: str, number: int, text: str) -> bool:
+    """Answer in the PR thread; a courtesy, so failures are logged, never raised."""
+    if git is None:
+        return False
+    try:
+        from worker.providers.factory import build_vcs_provider
+
+        vcs = build_vcs_provider(git, get_settings())
+        return bool(await vcs.comment_on_pr(repo, number, text))
+    except Exception as exc:
+        logger.warning("could not reply on %s#%s: %s", repo, number, exc)
+        return False

@@ -78,3 +78,23 @@ def test_counter_proposals():
     assert "110.00 USD/mo" in counter_proposal(f, "peak season")
     assert "pilot-light" in counter_proposal(f, "warm DR standby")
     assert "intent.yaml" in counter_proposal({"recommended_action": {}}, "owned by data team")
+
+
+def test_bad_or_past_until_is_an_error_not_a_forever_rule():
+    from datetime import date
+
+    today = date(2026, 12, 11)
+    bad = parse_command("/snipops keep x until 2027-02-30", today)
+    assert bad == {"verb": "keep", "error": bad["error"]} and "not a real date" in bad["error"]
+    past = parse_command("/snipops ignore old until 2026-12-10", today)
+    assert "past" in past["error"]
+    assert parse_command("/snipops keep x until 2026-12-11", today)["until"] == "2026-12-11"
+
+
+def test_quoted_or_code_commands_are_not_commands():
+    assert parse_command("> /snipops keep quoted from someone else") is None
+    assert parse_command("Use `/snipops keep <reason>` to keep it") is None
+    assert parse_command("Example:\n```\n/snipops ignore demo\n```\nthanks") is None
+    assert parse_command("~~~text\n/snipops keep x\n~~~") is None
+    got = parse_command("> /snipops ignore no\n```\n/snipops ignore no\n```\n/snipops keep real one")
+    assert got["verb"] == "keep" and got["reason"] == "real one"

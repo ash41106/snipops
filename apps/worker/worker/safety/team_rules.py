@@ -52,20 +52,39 @@ _SEASONAL = re.compile(
 _STANDBY = re.compile(r"\bdr\b|disaster|standby|failover|backup|warm|recovery", re.IGNORECASE)
 
 
-def parse_command(text: str | None) -> dict[str, Any] | None:
-    """``{"verb", "reason", "until"}`` from the first ``/snipops keep|ignore`` line, else ``None``."""
-    m = _COMMAND.search(text or "")
+_FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.MULTILINE | re.DOTALL)
+_INLINE = re.compile(r"`[^`\n]*`")
+_QUOTE = re.compile(r"^[ \t]*>.*$", re.MULTILINE)
+
+
+def _strip_quoted(text: str) -> str:
+    """Drop fenced code, inline code and ``>`` quoted lines: a quoted or documented command is not a command."""
+    text = _FENCE.sub("", text)
+    text = _QUOTE.sub("", text)
+    return _INLINE.sub("", text)
+
+
+def parse_command(text: str | None, today: date | None = None) -> dict[str, Any] | None:
+    """``{"verb", "reason", "until"}`` from the first ``/snipops keep|ignore`` line, else ``None``.
+
+    A bad ``until`` (not a real date, or already past) gives ``{"verb", "error"}`` so the caller can
+    answer instead of storing a rule that never expires."""
+    m = _COMMAND.search(_strip_quoted(text or ""))
     if m is None:
         return None
+    verb = m.group(1).lower()
     rest = m.group(2).strip()
     until: str | None = None
     if (u := _UNTIL.search(rest)) is not None:
         try:
-            until = date.fromisoformat(u.group(1)).isoformat()
+            until_d = date.fromisoformat(u.group(1))
         except ValueError:
-            until = None
+            return {"verb": verb, "error": f"`until {u.group(1)}` is not a real date (use YYYY-MM-DD)."}
+        if until_d < (today or datetime.now(UTC).date()):
+            return {"verb": verb, "error": f"`until {u.group(1)}` is already in the past."}
+        until = until_d.isoformat()
         rest = (rest[: u.start()] + rest[u.end():]).strip()
-    return {"verb": m.group(1).lower(), "reason": rest or "no reason given", "until": until}
+    return {"verb": verb, "reason": rest or "no reason given", "until": until}
 
 
 def rule_for_finding(

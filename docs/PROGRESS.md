@@ -253,6 +253,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - Hidden tax (round 2): keep-words only count as whole words under purpose/classification-style keys (housekeeping, legal-tech, security-platform no longer skip); falsy values like compliance=false never protect a group.
   - Cost gate (round 2): peers with negative, NaN or non-numeric P99.9 CPU/memory are dropped (values over 100% clamped).
   - Scream test (round 2): `supported` reflects start-time checks only; if a check trips while a test is running the card keeps its stage and shows `guard_warning` (delete blocked, revert or close the stop PR).
+  - Negotiator (round 4): an impossible or past `until` date is rejected with a reply in the PR (audit `intent_rule_rejected`, no rule saved); commands inside code blocks, inline code or `>` quotes are ignored.
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.

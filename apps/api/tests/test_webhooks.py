@@ -201,3 +201,29 @@ async def test_cost_gate_rejects_non_object_plans_and_survives_malformed_ones(cl
     resp = await client.post("/cost-gate", json={"plan": junk}, headers=h)
     assert resp.status_code == 200, resp.text
     assert resp.json()["suggestions"] == []
+
+
+async def test_snipops_comment_with_bad_until_is_rejected(client: httpx.AsyncClient) -> None:
+    from app.services.scans import learned_team_rules
+
+    session = await register(client)
+    oid = uuid.UUID(session["org"]["id"])
+    ids = await seed_finding(session["org"]["id"])
+    repo = f"acme-{uuid.uuid4().hex[:6]}/infra"
+    async with tenant_session(oid) as s:
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.org_id == oid))).scalar_one()
+        pr.repo_full_name = repo
+        number = pr.pr_number
+        finding = (await s.execute(select(WasteFinding).where(WasteFinding.org_id == oid))).scalar_one()
+        finding.status = "pr_created"
+    for i, text in enumerate(("/snipops keep x until 2027-02-30", "/snipops keep x until 2020-01-01")):
+        payload = {"action": "created", "issue": {"number": number, "pull_request": {"url": "x"}},
+                   "comment": {"body": text, "author_association": "MEMBER", "id": 900 + i},
+                   "repository": {"full_name": repo}, "sender": {"login": "priya", "type": "User"}}
+        body, headers = _signed(payload, "issue_comment")
+        resp = await client.post("/webhooks/github", content=body, headers=headers)
+        assert resp.status_code == 200 and resp.json()["status"] == "rejected"
+    async with tenant_session(oid) as s:
+        assert await learned_team_rules(s, oid) == []
+    detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
+    assert detail["status"] == "pr_created"
