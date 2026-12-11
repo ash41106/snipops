@@ -287,9 +287,28 @@ async def _run_scan(
                         cloudtrail_events=cloudtrail.get(cand.resource_id),
                     )
                     evaluated[cand.key] = EvaluatedFinding(candidate=cand, iac_mapping=mapping, safety=safety)
+                    owner = await _owner(cand, mapping)
+                    if owner is not None:
+                        cand.evidence["owner"] = owner
                 except Exception as exc:
                     logger.warning("safety evaluation failed for %s: %s", cand.key, exc)
                     warnings.append(f"safety evaluation failed for {cand.key}: {exc}")
+
+        async def _owner(cand: Any, mapping: Any) -> dict[str, Any] | None:
+            from worker.iac.owner import detect_owner
+
+            try:
+                return await detect_owner(
+                    tags=by_id[cand.resource_id].tags,
+                    repo_dir=iac_ctx.repo_dir,
+                    file_path=mapping.file_path if mapping.mode == "terraform" else None,
+                    vcs=vcs,
+                    repo_full_name=config.repo_full_name,
+                    cloudtrail_events=cloudtrail.get(cand.resource_id),
+                )
+            except Exception as exc:  # advisory only; never fails a finding
+                logger.info("owner lookup failed for %s: %s", cand.key, exc)
+                return None
 
         await asyncio.gather(*(_evaluate(c) for c in candidates))
         findings = apply_supersede([evaluated[c.key] for c in candidates if c.key in evaluated])

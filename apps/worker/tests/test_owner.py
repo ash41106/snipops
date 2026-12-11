@@ -1,0 +1,73 @@
+import asyncio
+
+from worker.iac.owner import (
+    detect_owner,
+    owner_from_cloudtrail,
+    owner_from_codeowners,
+    owner_from_commits,
+    owner_from_tags,
+    owner_markdown,
+)
+
+CODEOWNERS = """
+# global default
+*                @acme/platform
+/modules/disk/   @acme/storage @priya
+*.tfvars         @acme/finops
+"""
+
+
+def test_tags_win_and_are_case_insensitive():
+    assert owner_from_tags({"Owner": "payments-team"})["who"] == "payments-team"
+    assert owner_from_tags({"Name": "x"}) is None
+
+
+def test_codeowners_last_matching_rule_wins():
+    assert owner_from_codeowners(CODEOWNERS, "modules/disk/main.tf")["who"] == "@acme/storage @priya"
+    assert owner_from_codeowners(CODEOWNERS, "envs/prod/prod.tfvars")["who"] == "@acme/finops"
+    assert owner_from_codeowners(CODEOWNERS, "main.tf")["who"] == "@acme/platform"
+    assert owner_from_codeowners("# nothing\n", "main.tf") is None
+
+
+def test_most_frequent_recent_committer():
+    commits = [{"author": "priya"}, {"author": "ravi"}, {"author": "priya"}]
+    got = owner_from_commits(commits, "main.tf")
+    assert got["who"] == "priya" and "2 of the last 3" in got["detail"]
+
+
+def test_cloudtrail_creator_is_earliest_create_event():
+    events = [
+        {"EventName": "ModifyVolume", "Username": "bot", "EventTime": "2026-12-02T00:00:00Z"},
+        {"EventName": "CreateVolume", "Username": "ex-intern", "EventTime": "2026-11-01T00:00:00Z"},
+    ]
+    got = owner_from_cloudtrail(events)
+    assert got["who"] == "ex-intern" and got["detail"] == "CreateVolume on 2026-11-01"
+
+
+class _Vcs:
+    async def get_recent_commits(self, repo, path, limit=5):
+        return [{"author": "priya"}]
+
+
+def test_detect_owner_orders_signals(tmp_path):
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github" / "CODEOWNERS").write_text(CODEOWNERS)
+    got = asyncio.run(
+        detect_owner(
+            tags={},
+            repo_dir=tmp_path,
+            file_path="modules/disk/main.tf",
+            vcs=_Vcs(),
+            repo_full_name="acme/infra",
+            cloudtrail_events=[{"EventName": "CreateVolume", "Username": "ex-intern", "EventTime": "2026-11-01"}],
+        )
+    )
+    assert [s["source"] for s in got["signals"]] == ["codeowners", "git", "cloudtrail"]
+    assert "Suggested reviewer: **@acme/storage @priya**" in owner_markdown(got)
+
+
+def test_detect_owner_none_without_signals():
+    got = asyncio.run(
+        detect_owner(tags=None, repo_dir=None, file_path=None, vcs=None, repo_full_name=None, cloudtrail_events=[])
+    )
+    assert got is None

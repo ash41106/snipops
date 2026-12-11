@@ -181,6 +181,10 @@ def _optional_sections(finding: EvaluatedFinding) -> list[str]:
         from worker.ml.replay import replay_markdown
 
         out.append(f"## Load Replay\n\n{replay_markdown(ev['replay'])}\n")
+    if isinstance(ev.get("owner"), dict) and ev["owner"].get("suggested"):
+        from worker.iac.owner import owner_markdown
+
+        out.append(f"## Suggested Owner\n\n{owner_markdown(ev['owner'])}\n")
     return out
 
 

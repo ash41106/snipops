@@ -186,6 +186,10 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   every telemetry sample against the target (CPU, memory when the agent is present, network baseline,
   burstable CPU credits). Stored as `evidence.replay`; a failed replay adds an advisory; PRs get a
   "Load Replay" section. Tests: `apps/worker/tests/test_replay.py`.
+* Done: **#5 Owner detective** (`apps/worker/worker/iac/owner.py`). After the safety gate each finding gets
+  `evidence.owner`: owner/team tag, then the last matching CODEOWNERS rule for the mapped file, then the most
+  frequent recent committer to that file, then the CloudTrail creator. Advisory only (score unchanged); PRs get a
+  "Suggested Owner" section. Tests: `apps/worker/tests/test_owner.py`.
 
 ## 5. Open decisions for the owner
 
