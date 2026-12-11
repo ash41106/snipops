@@ -408,3 +408,73 @@ async def remediate(finding_id: str, body: RemediateBody | None = None, ctx: Ctx
     )
     return {"job_id": str(job_id)}
 
+
+
+class ScreamBody(BaseModel):
+    wait_days: int = Field(default=14, ge=3, le=60)
+
+
+async def _scream_rows(s: Any, ctx: Ctx, fid: uuid.UUID) -> tuple[WasteFinding, CloudResource]:
+    row = (await s.execute(finding_query(ctx.org_id).where(WasteFinding.id == fid))).first()
+    if row is None:
+        raise not_found("finding")
+    return row[0], row[1]
+
+
+@router.get("/findings/{finding_id}/scream-test")
+async def scream_test_status(finding_id: str, ctx: Ctx = viewer) -> dict[str, Any]:
+    from app.services.scream import scream_state
+
+    fid = _uuid(finding_id, "finding")
+    async with ctx.tx() as s:
+        finding, resource = await _scream_rows(s, ctx, fid)
+        return await scream_state(s, ctx.org_id, finding, resource, now_utc())
+
+
+@router.post("/findings/{finding_id}/scream-test")
+async def scream_test_start(finding_id: str, body: ScreamBody | None = None, ctx: Ctx = engineer) -> dict[str, Any]:
+    """Stage 1: open a PR that only stops the instance."""
+    from app.services.scream import scream_state
+
+    fid = _uuid(finding_id, "finding")
+    body = body or ScreamBody()
+    async with ctx.tx() as s:
+        finding, resource = await _scream_rows(s, ctx, fid)
+        state = await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        if not state["supported"]:
+            raise conflict("scream_unsupported", f"Scream test not available: {state['reason']}")
+        if state["stage"] != "available":
+            raise conflict("scream_in_progress", f"A scream test is already {state['stage']}")
+        await authorize_remediation(s, org_id=ctx.org_id, finding_id=fid, user_id=ctx.user_id, role=ctx.role,
+                                    override_safety=False, override_reason=None)
+        add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="scream_test_requested",
+                  target_id=str(fid), metadata={"wait_days": body.wait_days})
+    job_id = await runner.submit(
+        "remediation", ctx.org_id, ctx.user_id,
+        {"finding_id": str(fid), "user_id": str(ctx.user_id), "override_safety": False,
+         "scream": {"stage": "stop", "wait_days": body.wait_days}},
+        lock_key=remediation_lock(fid),
+    )
+    return {"job_id": str(job_id)}
+
+
+@router.post("/findings/{finding_id}/scream-test/finish")
+async def scream_test_finish(finding_id: str, ctx: Ctx = engineer) -> dict[str, Any]:
+    """Stage 3: nobody screamed during the wait, open the delete PR."""
+    from app.services.scream import scream_state
+
+    fid = _uuid(finding_id, "finding")
+    async with ctx.tx() as s:
+        finding, resource = await _scream_rows(s, ctx, fid)
+        state = await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        if state["stage"] != "ready":
+            raise conflict("scream_not_ready", f"Scream test is {state['stage']}, not ready to delete")
+        add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="scream_test_finish_requested",
+                  target_id=str(fid), metadata={"stop_pr_id": state["stop_pr_id"]})
+    job_id = await runner.submit(
+        "remediation", ctx.org_id, ctx.user_id,
+        {"finding_id": str(fid), "user_id": str(ctx.user_id), "override_safety": False,
+         "scream": {"stage": "finish", "wait_days": state["wait_days"], "stopped_at": state["stopped_at"]}},
+        lock_key=remediation_lock(fid),
+    )
+    return {"job_id": str(job_id)}

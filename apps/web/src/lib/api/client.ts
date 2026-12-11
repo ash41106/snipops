@@ -25,6 +25,7 @@ import type {
   PolicyUpdate,
   PullRequestDetail,
   PullRequestSummary,
+  ScreamState,
   Session,
   TelemetryResponse,
 } from "./types";
@@ -131,6 +132,10 @@ export const api = {
     dismiss: (id: string, reason: string) => apiFetch<FindingSummary>(`/findings/${id}/dismiss`, json({ reason })),
     remediate: (id: string, body: { override_safety?: boolean; override_reason?: string } = {}) =>
       apiFetch<{ job_id: string }>(`/findings/${id}/remediate`, json(body)),
+    screamStatus: (id: string) => apiFetch<ScreamState>(`/findings/${id}/scream-test`),
+    screamStart: (id: string, wait_days: number) =>
+      apiFetch<{ job_id: string }>(`/findings/${id}/scream-test`, json({ wait_days })),
+    screamFinish: (id: string) => apiFetch<{ job_id: string }>(`/findings/${id}/scream-test/finish`, json({})),
   },
   jobs: {
     get: (id: string) => apiFetch<Job>(`/jobs/${id}`),

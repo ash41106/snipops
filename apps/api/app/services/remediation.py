@@ -140,6 +140,15 @@ def _validation_logs(validation: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+def _scream_args(scream: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not scream:
+        return None
+    from datetime import datetime
+
+    stopped = scream.get("stopped_at")
+    return {**scream, "stopped_at": datetime.fromisoformat(stopped) if isinstance(stopped, str) else None}
+
+
 async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: dict[str, Any]) -> dict[str, Any]:
     from worker.remediation import RemediationNotAllowedError, RemediationValidationError, remediate_finding
 
@@ -158,15 +167,19 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
             raise JobFailure("finding not found")
         finding, resource, aws_account_id, _account = row
         # Checked again under the job lock: the finding may have changed since the request was accepted.
+        scream = payload.get("scream") or None
+        finishing = bool(scream and scream.get("stage") == "finish")
+        live = ["open", "simulated_open"] if finishing else ["open", "simulated_open", "merged", "simulated_merged"]
         existing = (
             await s.execute(
                 select(RemediationPR.id).where(
                     RemediationPR.org_id == org_id, RemediationPR.finding_id == finding_id,
-                    RemediationPR.pr_state.in_(["open", "simulated_open", "merged", "simulated_merged"]),
+                    RemediationPR.pr_state.in_(live),
                 )
             )
         ).scalars().first()
-        if existing is not None or finding.status not in {"open", "blocked_safety"}:
+        allowed = {"merged"} if finishing else {"open", "blocked_safety"}  # finish: after the stop PR merged
+        if existing is not None or finding.status not in allowed:
             raise JobFailure(f"finding is {finding.status}; no pull request was opened")
         siblings = await shared_patch_findings(s, org_id, finding)
         blocked = shared_conflict(siblings)
@@ -206,6 +219,7 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
             now=now_utc(),
             actor_email=email,
             shared_with=shared,
+            scream=_scream_args(scream),
         )
     except RemediationValidationError as exc:
         report = getattr(exc, "report", None)
@@ -260,6 +274,13 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
             metadata={**meta, "pr_number": result.pr_number, "repo": repo, "state": result.pr_state,
                       "also_covers": [x["resource_id"] for x in shared]},
         )
+        if scream:
+            await s.flush()
+            add_audit(
+                s, org_id=org_id, actor_user_id=user_id,
+                action="scream_test_started" if scream.get("stage") == "stop" else "scream_test_finished",
+                target_id=str(pr.id), metadata={"finding_id": str(finding_id), "wait_days": scream.get("wait_days")},
+            )
         pr_id = pr.id
     await tracker.update("saving", "completed")
     await notify_slack(

@@ -52,7 +52,7 @@ func run(args []string, stdin io.Reader) int {
 	fs.SetOutput(os.Stderr)
 	var (
 		useStdin  = fs.Bool("stdin", false, "read a JSON batch request from stdin")
-		op        = fs.String("op", opName, "update_attribute|add_attribute|remove_block|inspect|fmt|validate|refs")
+		op        = fs.String("op", opName, "update_attribute|add_attribute|remove_block|append_block|inspect|fmt|validate|refs")
 		file      = fs.String("file", "", "target file (relative to --repo-root)")
 		dir       = fs.String("dir", "", "target directory (inspect, fmt, validate, refs)")
 		blockType = fs.String("block-type", "", "resource|module|data|locals|variable|output|\"\" (top-level attributes)")
@@ -90,7 +90,7 @@ func run(args []string, stdin io.Reader) int {
 	}
 
 	switch *op {
-	case "update_attribute", "add_attribute", "remove_block":
+	case "update_attribute", "add_attribute", "remove_block", "append_block":
 		bt := *blockType
 		var ls []string
 		if *labels != "" {

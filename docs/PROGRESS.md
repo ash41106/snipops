@@ -222,6 +222,24 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   the normal rightsizing engine); gp2 volumes get gp3; log groups without retention get a retention. Advisory,
   never blocks a merge. Tests: `test_costgate.py`, `test_webhooks.py::test_cost_gate_endpoint`.
   - Limitation: API tokens last 12 h (`jwt_ttl_minutes`), so CI needs a long-lived API token. Not built yet.
+* Done: **#1 Scream test** (`apps/worker/worker/remediation/scream.py`, `apps/api/app/services/scream.py`, UI card
+  `apps/web/src/components/app/findings/scream-card.tsx`). For a zombie EC2 instance that is one top-level
+  `aws_instance` (not in a module or loop):
+  1. `POST /findings/{id}/scream-test {wait_days 3-60}` opens a **stop PR** that appends an
+     `aws_ec2_instance_state` block (`state = "stopped"`) next to the instance (branch `finops/scream-stop-...`,
+     rollback = git revert / start-instances).
+  2. After merge, `GET /findings/{id}/scream-test` reports `waiting` until the wait ends, `screamed` if a later
+     scan sees it running, `awaiting_scan` until a scan after the wait confirms it is stopped, then `ready`.
+  3. `POST /findings/{id}/scream-test/finish` (only when `ready`) opens the **delete PR** that removes the instance
+     and the stop block together.
+  State comes from the PRs and audit log (`scream_test_started`), no migration. New Go patcher op `append_block`
+  (refuses a different block at the same address; identical block is a no-op). Checked end to end on a temp repo:
+  stop PR patched and validated (fmt, tflint, references; init/validate skipped without the provider mirror).
+  Not yet clicked through in the browser. Demo mode: simulated merges do not stop the demo instance, so the demo
+  shows `screamed` after a merge (known gap).
+
+**Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
+this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.
 
 ## 5. Open decisions for the owner
 

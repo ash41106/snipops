@@ -198,6 +198,7 @@ def build_pr(
     branch: str,
     summary: str | None = None,
     shared_with: list[dict[str, Any]] | None = None,
+    extra_sections: list[str] | None = None,
 ) -> tuple[str, str]:
     """Return ``(title, body_markdown)``."""
     c = finding.candidate
@@ -211,6 +212,7 @@ def build_pr(
     annual = c.monthly_savings_usd * 12
     parts = [
         f"## Executive Savings Summary\n\n{summary_text}\n",
+        *(extra_sections or []),
         "| Current monthly | Projected monthly | Net monthly savings | Net annual savings |\n"
         "|---|---|---|---|\n"
         f"| {_money(c.current_monthly_usd)} | {_money(c.projected_monthly_usd)} | "

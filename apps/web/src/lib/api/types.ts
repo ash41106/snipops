@@ -590,3 +590,25 @@ export interface GithubCallbackResult {
   grant: string;
   repositories: { full_name: string; default_branch: string; private: boolean }[];
 }
+
+export type ScreamStage =
+  | "unavailable"
+  | "available"
+  | "stopping"
+  | "waiting"
+  | "awaiting_scan"
+  | "screamed"
+  | "ready"
+  | "deleting"
+  | "finished";
+
+export interface ScreamState {
+  supported: boolean;
+  reason: string | null;
+  stage: ScreamStage;
+  wait_days: number;
+  stop_pr_id: string | null;
+  finish_pr_id: string | null;
+  stopped_at: string | null;
+  ends_at: string | null;
+}

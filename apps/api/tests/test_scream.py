@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import uuid
+from datetime import timedelta
+from typing import Any
+
+import httpx
+import pytest
+from app.db.models import AuditLog, CloudAccount, CloudResource, RemediationPR, WasteFinding
+from app.db.session import tenant_session
+from app.services.common import now_utc
+from sqlalchemy import select
+
+from .conftest import register
+
+
+async def _seed(org_id: str, address: str = "aws_instance.legacy") -> dict[str, Any]:
+    oid = uuid.UUID(org_id)
+    async with tenant_session(oid) as s:
+        acct = CloudAccount(org_id=oid, provider="aws", display_name="prod", account_id="111122223333",
+                            role_arn=f"arn:aws:iam::111122223333:role/S-{uuid.uuid4().hex[:6]}", external_id="e",
+                            regions=["us-east-1"])
+        s.add(acct)
+        await s.flush()
+        res = CloudResource(org_id=oid, cloud_account_id=acct.id, resource_arn=f"arn:i-{uuid.uuid4().hex[:8]}",
+                            resource_id="i-0abc", name="legacy", resource_type="ec2_instance", region="us-east-1",
+                            environment="prod", specs={"state": "running"}, monthly_cost_usd=70.0, last_seen_at=now_utc())
+        s.add(res)
+        await s.flush()
+        f = WasteFinding(
+            org_id=oid, resource_id=res.id, finding_key=f"i-0abc:zombie_ec2:{uuid.uuid4().hex[:4]}",
+            finding_type="zombie_ec2", workload_class="DEAD", current_monthly_usd=70.0, projected_monthly_usd=0.0,
+            monthly_savings_usd=70.0,
+            recommended_action={"action": "teardown", "summary": "remove", "rationale": "dead", "automatable": True,
+                                "destructive": True},
+            safety_score=0.95, safety_breakdown=[], blast_radius_graph={"nodes": [], "edges": []}, status="open",
+            iac_mapping={"mode": "terraform", "tier": 1, "resolver": "tfstate", "file_path": "main.tf", "line_start": 1,
+                         "tf_address": address,
+                         "patch_plan": [{"op": "remove_block", "file": "main.tf", "block_type": "resource",
+                                         "block_labels": ["aws_instance", "legacy"]}]},
+        )
+        s.add(f)
+        await s.flush()
+        return {"oid": oid, "finding_id": str(f.id), "resource": res.id, "fid": f.id}
+
+
+async def _stop_pr(ids: dict[str, Any], merged_days_ago: float, wait: int = 14) -> None:
+    oid = ids["oid"]
+    async with tenant_session(oid) as s:
+        pr = RemediationPR(org_id=oid, finding_id=ids["fid"], repo_full_name="acme/infra", pr_number=9,
+                           pr_url="u", branch_name="finops/scream-stop-i-0abc-20261201-000000", title="t",
+                           hcl_diff="", rollback_script="", pr_state="merged",
+                           merged_at=now_utc() - timedelta(days=merged_days_ago))
+        s.add(pr)
+        await s.flush()
+        s.add(AuditLog(org_id=oid, actor_type="user", action="scream_test_started", target_id=str(pr.id),
+                       meta={"wait_days": wait}))
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.status = "merged"
+
+
+async def _resource(ids: dict[str, Any], state: str, seen_days_ago: float) -> None:
+    async with tenant_session(ids["oid"]) as s:
+        r = (await s.execute(select(CloudResource).where(CloudResource.id == ids["resource"]))).scalar_one()
+        r.specs = {"state": state}
+        r.last_seen_at = now_utc() - timedelta(days=seen_days_ago)
+
+
+async def test_scream_test_lifecycle(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.routers import findings as fr
+
+    submitted: list[dict[str, Any]] = []
+
+    async def fake_submit(kind: str, org: Any, user: Any, payload: dict[str, Any], **_: Any) -> uuid.UUID:
+        submitted.append(payload)
+        return uuid.uuid4()
+
+    monkeypatch.setattr(fr.runner, "submit", fake_submit)
+    session = await register(client)
+    h = session["headers"]
+    ids = await _seed(session["org"]["id"])
+    url = f"/findings/{ids['finding_id']}/scream-test"
+
+    assert (await client.get(url, headers=h)).json()["stage"] == "available"
+    assert (await client.post(url + "/finish", headers=h)).status_code == 409
+    resp = await client.post(url, json={"wait_days": 21}, headers=h)
+    assert resp.status_code == 200, resp.text
+    assert submitted[-1]["scream"] == {"stage": "stop", "wait_days": 21}
+    assert (await client.post(url, json={"wait_days": 1}, headers=h)).status_code == 422
+
+    await _stop_pr(ids, merged_days_ago=2)
+    await _resource(ids, "stopped", seen_days_ago=0)
+    st = (await client.get(url, headers=h)).json()
+    assert st["stage"] == "waiting" and st["wait_days"] == 14
+    assert (await client.post(url, headers=h)).status_code == 409  # already running
+
+    await _stop_pr(ids, merged_days_ago=20)
+    await _resource(ids, "stopped", seen_days_ago=10)
+    assert (await client.get(url, headers=h)).json()["stage"] == "awaiting_scan"
+    await _resource(ids, "running", seen_days_ago=0)
+    assert (await client.get(url, headers=h)).json()["stage"] == "screamed"
+    await _resource(ids, "stopped", seen_days_ago=0)
+    assert (await client.get(url, headers=h)).json()["stage"] == "ready"
+    resp = await client.post(url + "/finish", headers=h)
+    assert resp.status_code == 200, resp.text
+    assert submitted[-1]["scream"]["stage"] == "finish" and submitted[-1]["scream"]["stopped_at"]
+
+
+async def test_scream_test_unavailable_inside_modules(client: httpx.AsyncClient) -> None:
+    session = await register(client)
+    ids = await _seed(session["org"]["id"], address="module.app.aws_instance.legacy")
+    url = f"/findings/{ids['finding_id']}/scream-test"
+    st = (await client.get(url, headers=session["headers"])).json()
+    assert st["stage"] == "unavailable" and "module" in st["reason"]
+    assert (await client.post(url, headers=session["headers"])).status_code == 409

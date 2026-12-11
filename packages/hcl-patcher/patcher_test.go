@@ -366,3 +366,40 @@ func TestInspectRefsValidate(t *testing.T) {
 		t.Errorf("expected duplicate + undeclared diagnostics: %+v", v.Diagnostics)
 	}
 }
+
+func TestAppendBlockAfterAnchor(t *testing.T) {
+	dir := t.TempDir()
+	src := "resource \"aws_instance\" \"web\" {\n  ami = \"ami-1\"\n}\n\nresource \"aws_eip\" \"ip\" {\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	block := "# snipops:scream-test\nresource \"aws_ec2_instance_state\" \"snipops_scream_web\" {\n  instance_id = aws_instance.web.id\n  state       = \"stopped\"\n}"
+	op := patcher.Op{Op: "append_block", File: "main.tf", BlockType: "resource", BlockLabels: []string{"aws_instance", "web"}, Value: block}
+	mustRun(t, dir, false, op)
+	got := read(t, dir, "main.tf")
+	want := "resource \"aws_instance\" \"web\" {\n  ami = \"ami-1\"\n}\n\n" + block + "\n\nresource \"aws_eip\" \"ip\" {\n}\n"
+	if got != want {
+		t.Fatalf("unexpected:\n%s", got)
+	}
+	// Same block again: no change. A different body under the same address: refused.
+	res := mustRun(t, dir, false, op)
+	if res.LinesChanged != 0 {
+		t.Fatalf("expected no-op, changed %d", res.LinesChanged)
+	}
+	bad := op
+	bad.Value = strings.Replace(block, "stopped", "running", 1)
+	if _, e := patcher.Run(patcher.Request{RepoRoot: dir, Ops: []patcher.Op{bad}}); e == nil {
+		t.Fatal("expected a conflict for a different block body")
+	}
+	// Removing the anchor and the appended block together leaves the rest intact.
+	f := false
+	if _, e := patcher.Run(patcher.Request{RepoRoot: dir, DryRun: &f, Ops: []patcher.Op{
+		{Op: "remove_block", File: "main.tf", BlockType: "resource", BlockLabels: []string{"aws_ec2_instance_state", "snipops_scream_web"}},
+		{Op: "remove_block", File: "main.tf", BlockType: "resource", BlockLabels: []string{"aws_instance", "web"}},
+	}}); e != nil {
+		t.Fatal(e)
+	}
+	if got := read(t, dir, "main.tf"); got != "resource \"aws_eip\" \"ip\" {\n}\n" {
+		t.Fatalf("after removal:\n%q", got)
+	}
+}

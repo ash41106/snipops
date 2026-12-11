@@ -296,7 +296,7 @@ class IacReference(_Model):
 class PatchOp(_Model):
     """One hcl-patcher operation (mirrors the Go CLI JSON request ``ops[]`` item)."""
 
-    op: Literal["update_attribute", "add_attribute", "remove_block"]
+    op: Literal["update_attribute", "add_attribute", "remove_block", "append_block"]
     file: str  # repo-relative path
     block_type: str = "resource"  # resource | module | data | locals | "" (tfvars top level)
     block_labels: list[str] = Field(default_factory=list)  # ["aws_instance", "api_worker"]

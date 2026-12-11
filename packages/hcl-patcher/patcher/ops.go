@@ -44,6 +44,8 @@ func (ws *Workspace) Apply(op Op) *Error {
 		return ws.addAttribute(op)
 	case "remove_block":
 		return ws.removeBlock(op)
+	case "append_block":
+		return ws.appendBlock(op)
 	case "":
 		return Errorf(CodeUsage, "op is required")
 	}

@@ -27,6 +27,7 @@ import {
   blackPill,
   errorMessage,
 } from "@/components/app/primitives";
+import { ScreamCard } from "@/components/app/findings/scream-card";
 import { BlastTab } from "@/components/app/workbench/blast-tab";
 import { PatchTab } from "@/components/app/workbench/patch-tab";
 import { TelemetryTab } from "@/components/app/workbench/telemetry-tab";
@@ -426,6 +427,8 @@ export function FindingDetailView({ id }: { id: string }) {
         <MoneyStat label="Savings / mo" value={f.monthly_savings_usd} tone="hero" />
         <MoneyStat label="Savings / yr" value={f.annual_savings_usd} />
       </div>
+
+      {f.finding_type === "zombie_ec2" && <ScreamCard finding={f} canAct={canAct} />}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
         <ActionCard finding={f} />
