@@ -13,6 +13,7 @@ from worker.providers.factory import build_cloud_provider
 
 from app.core.config import get_settings
 from app.db.models import (
+    AuditLog,
     CloudAccount,
     CloudResource,
     Organization,
@@ -48,12 +49,18 @@ async def applied_changes(session: AsyncSession, org_id: uuid.UUID) -> dict[str,
         )
     ).all()
     rows = sorted((r for r in rows if r[0].merged_at is not None), key=lambda r: r[0].merged_at)  # latest wins
+    # Demo only: "someone screamed" restarts the instance, so the stop no longer applies.
+    restarted = set((
+        await session.execute(
+            select(AuditLog.target_id).where(AuditLog.org_id == org_id, AuditLog.action == "scream_demo_restarted")
+        )
+    ).scalars().all())
     return {
         res.resource_id: {
             "merged_at": pr.merged_at,
             "projected_monthly_usd": float(f.projected_monthly_usd),
             "action": dict(f.recommended_action or {}),
-            "scream_stop": (pr.branch_name or "").startswith("finops/scream-stop-"),
+            "scream_stop": (pr.branch_name or "").startswith("finops/scream-stop-") and str(pr.id) not in restarted,
         }
         for pr, f, res in rows
     }

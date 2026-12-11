@@ -141,6 +141,7 @@ export const api = {
     screamStart: (id: string, wait_days: number) =>
       apiFetch<{ job_id: string }>(`/findings/${id}/scream-test`, json({ wait_days })),
     screamFinish: (id: string) => apiFetch<{ job_id: string }>(`/findings/${id}/scream-test/finish`, json({})),
+    screamDemoScream: (id: string) => apiFetch<ScreamState>(`/findings/${id}/scream-test/demo-scream`, json({})),
   },
   jobs: {
     get: (id: string) => apiFetch<Job>(`/jobs/${id}`),

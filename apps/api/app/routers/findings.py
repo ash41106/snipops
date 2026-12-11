@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Float, cast, func, or_, select
 
 from app.core.config import get_settings
-from app.core.errors import conflict, not_found
+from app.core.errors import conflict, forbidden, not_found
 from app.db.models import CloudAccount, CloudResource, GitConnection, RemediationPR, User, WasteFinding
 from app.db.session import tenant_session
 from app.deps import Ctx, engineer, viewer
@@ -22,6 +22,7 @@ from app.services.common import (
     add_audit,
     finding_query,
     get_or_create_policy,
+    get_org,
     now_utc,
     to_discovered,
     to_evaluated,
@@ -428,7 +429,31 @@ async def scream_test_status(finding_id: str, ctx: Ctx = viewer) -> dict[str, An
     fid = _uuid(finding_id, "finding")
     async with ctx.tx() as s:
         finding, resource = await _scream_rows(s, ctx, fid)
-        return await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        out = await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        out["demo"] = bool((await get_org(s, ctx.org_id)).is_demo_mode)
+        return out
+
+
+@router.post("/findings/{finding_id}/scream-test/demo-scream")
+async def scream_test_demo_scream(finding_id: str, ctx: Ctx = engineer) -> dict[str, Any]:
+    """Demo only: pretend someone needed the instance and started it again (shows the "screamed" path)."""
+    from app.services.scream import scream_state
+
+    fid = _uuid(finding_id, "finding")
+    async with ctx.tx() as s:
+        if not (await get_org(s, ctx.org_id)).is_demo_mode:
+            raise forbidden("Only demo organizations can simulate a scream")
+        finding, resource = await _scream_rows(s, ctx, fid)
+        state = await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        if state["stage"] not in ("waiting", "awaiting_scan", "ready"):
+            raise conflict("scream_not_stopped", f"Scream test is {state['stage']}; nothing is stopped")
+        resource.specs = {**(resource.specs or {}), "state": "running"}
+        resource.last_seen_at = now_utc()
+        add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="scream_demo_restarted",
+                  target_id=state["stop_pr_id"], metadata={"finding_id": str(fid)})
+        out = await scream_state(s, ctx.org_id, finding, resource, now_utc())
+        out["demo"] = True
+        return out
 
 
 @router.post("/findings/{finding_id}/scream-test")

@@ -125,6 +125,18 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
             <Trash2 /> {working ? "Opening delete PR…" : "Open the delete PR"}
           </Button>
         )}
+        {s.demo && canAct && ["waiting", "awaiting_scan", "ready"].includes(s.stage) && (
+          <Button variant="outline" size="sm" className="w-full rounded-full" disabled={working}
+            onClick={async () => {
+              try {
+                qc.setQueryData(key, await api.findings.screamDemoScream(finding.id));
+              } catch (e) {
+                toast.error("Couldn't simulate", { description: errorMessage(e) });
+              }
+            }}>
+            Demo: someone starts it again
+          </Button>
+        )}
         {prId && (
           <Button asChild variant="outline" size="sm" className="w-full rounded-full">
             <Link href={`/prs/${prId}`}>View {s.finish_pr_id ? "delete" : "stop"} PR</Link>

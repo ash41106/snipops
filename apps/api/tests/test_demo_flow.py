@@ -131,3 +131,32 @@ async def test_demo_flow_end_to_end(client: httpx.AsyncClient) -> None:
     assert reset_job["status"] == "completed", reset_job
     assert (await client.get("/prs", headers=h)).json()["total"] == 0
     await runner.drain(timeout=60)
+
+
+@pytest.mark.slow
+async def test_demo_scan_log_retention_and_scream_availability(client: httpx.AsyncClient) -> None:
+    resp = await client.post("/auth/demo-session", json={})
+    assert resp.status_code == 200, resp.text
+    session = resp.json()
+    client.cookies.clear()
+    h = {"Authorization": f"Bearer {session['access_token']}"}
+    assert (await _wait_job(client, h, session["initial_scan_job_id"]))["status"] == "completed"
+
+    items = (await client.get("/findings?limit=500&status=open,blocked_safety", headers=h)).json()["items"]
+    # The hidden-tax log group: 2,400 GB kept for 400 days at $0.03/GB-month, 92.5 % older than 30 days.
+    logs = [f for f in items if f["finding_type"] == "log_no_retention"
+            and f["resource"]["resource_id"] == "/acme/prod/api-access"]
+    assert len(logs) == 1
+    assert abs(logs[0]["monthly_savings_usd"] - 2400 * 0.03 * (1 - 30 / 400)) < 0.5
+
+    # Scream test in the demo: the only top-level zombie instance is the Mumbai DR standby, which the
+    # safety gate blocks, so the card must say why (no demo instance is eligible to start one).
+    zombies = {f["resource"]["name"]: f for f in items if f["finding_type"] == "zombie_ec2"}
+    dr = (await client.get(f"/findings/{zombies['prod-dr-standby-mumbai']['id']}/scream-test", headers=h)).json()
+    assert dr["stage"] == "unavailable" and dr["reason"] == "the finding is blocked_safety" and dr["demo"] is True
+    etl = (await client.get(f"/findings/{zombies['staging-etl-worker-1']['id']}/scream-test", headers=h)).json()
+    assert etl["stage"] == "unavailable" and "loop" in etl["reason"]
+    started = await client.post(f"/findings/{zombies['prod-dr-standby-mumbai']['id']}/scream-test",
+                                json={"wait_days": 7}, headers=h)
+    assert started.status_code == 409
+    await runner.drain(timeout=60)

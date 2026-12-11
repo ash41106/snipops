@@ -231,3 +231,82 @@ async def test_guard_mid_test_keeps_stage_and_warns(client: httpx.AsyncClient) -
         f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
         f.safety_score = 0.95
     assert (await client.get(url, headers=session["headers"])).json()["guard_warning"] is None
+
+
+async def test_concurrent_double_start_gives_one_job_and_a_409(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from app.routers import findings as fr
+    from app.services.jobs import create_job
+
+    created: list[uuid.UUID] = []
+
+    async def queue_only(kind: str, org: Any, user: Any, payload: dict[str, Any], *, lock_key: str | None = None,
+                         **_: Any) -> uuid.UUID:
+        job_id = await create_job(org, kind, user, lock_key)  # takes the per-finding lock, never runs
+        created.append(job_id)
+        return job_id
+
+    monkeypatch.setattr(fr.runner, "submit", queue_only)
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    url = f"/findings/{ids['finding_id']}/scream-test"
+    a, b = await asyncio.gather(client.post(url, json={"wait_days": 14}, headers=session["headers"]),
+                                client.post(url, json={"wait_days": 14}, headers=session["headers"]))
+    assert sorted([a.status_code, b.status_code]) == [200, 409], (a.text, b.text)
+    assert len(created) == 1
+
+
+async def test_finish_rejected_after_mid_wait_keep_comment(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    import hmac
+    import json
+
+    ids, url, h = await _ready(client, monkeypatch)
+    repo = f"acme-{uuid.uuid4().hex[:6]}/infra"
+    async with tenant_session(ids["oid"]) as s:
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.finding_id == ids["fid"]))).scalar_one()
+        pr.repo_full_name = repo
+    payload = {"action": "created", "issue": {"number": 9, "pull_request": {"url": "x"}},
+               "comment": {"body": "/snipops keep batch box for month-end", "author_association": "MEMBER", "id": 77},
+               "repository": {"full_name": repo}, "sender": {"login": "priya", "type": "User"}}
+    body = json.dumps(payload).encode()
+    sig = "sha256=" + hmac.new(b"test-webhook-secret", body, hashlib.sha256).hexdigest()
+    resp = await client.post("/webhooks/github", content=body, headers={
+        "X-Hub-Signature-256": sig, "X-GitHub-Event": "issue_comment", "Content-Type": "application/json",
+        "X-GitHub-Delivery": uuid.uuid4().hex})
+    assert resp.json()["status"] == "processed", resp.text
+    st = (await client.get(url, headers=h)).json()
+    assert st["stage"] == "blocked" and "month-end" in st["guard_warning"]
+    fin = await client.post(url + "/finish", headers=h)
+    assert fin.status_code == 409 and fin.json()["detail"]["code"] == "team_rule"
+
+
+async def test_demo_scream_shows_the_screamed_path(client: httpx.AsyncClient) -> None:
+    from app.db.models import Organization
+
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    url = f"/findings/{ids['finding_id']}/scream-test"
+    await _stop_pr(ids, merged_days_ago=0.01)
+    await _resource(ids, "stopped", seen_days_ago=0)
+    # Not a demo org: refused.
+    assert (await client.post(url + "/demo-scream", headers=session["headers"])).status_code == 403
+    async with tenant_session(ids["oid"]) as s:
+        org = (await s.execute(select(Organization).where(Organization.id == ids["oid"]))).scalar_one()
+        org.is_demo_mode = True
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.finding_id == ids["fid"]))).scalar_one()
+        pr.pr_state = "simulated_merged"
+    st = (await client.get(url, headers=session["headers"])).json()
+    assert st["stage"] == "ready" and st["demo"] is True
+    out = await client.post(url + "/demo-scream", headers=session["headers"])
+    assert out.status_code == 200 and out.json()["stage"] == "screamed"
+    assert (await client.get(url, headers=session["headers"])).json()["stage"] == "screamed"
+    async with tenant_session(ids["oid"]) as s:
+        from app.services.ledger import applied_changes
+
+        assert (await applied_changes(s, ids["oid"]))["i-0abc"]["scream_stop"] is False
