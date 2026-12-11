@@ -164,6 +164,9 @@ Round 2 (committed, `a9709eb`):
   four module disks to `pr_created`. Two fixes on the way: the finding page now offers "Open verified PR" again when
   its last PR is closed, and PR branches carry the time (`-YYYYMMDD-HHMMSS`) so a second PR the same day does not hit
   the closed PR's branch.
+* Done 2026-12-11: PR #6 merged on GitHub (webhook recorded it; all four module findings `merged`), then
+  `terraform apply` in CloudShell changed the four 1 GiB volumes gp2 → gp3 in place (0 added, 4 changed, 0 destroyed).
+  The CloudShell copy of the trial repo is not a git clone, so merged changes are applied there by hand.
 * Slow network (about 24 kB/s) broke three image rebuilds; pip now waits 120 s with 10 retries. The running api and
   worker images were patched by layering the changed files on the old images; rebuild properly when the network allows.
 * Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
