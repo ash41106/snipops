@@ -186,3 +186,18 @@ async def test_snipops_comment_trust_dedupe_and_status_guard(client: httpx.Async
     assert (await client.post("/webhooks/github", content=body2, headers=headers2)).json()["status"] == "ignored"
     async with tenant_session(oid) as s:
         assert len(await learned_team_rules(s, oid)) == 1
+
+
+async def test_cost_gate_rejects_non_object_plans_and_survives_malformed_ones(client: httpx.AsyncClient) -> None:
+    session = await register(client)
+    h = session["headers"]
+    for plan in ([], "plan", 5, None):
+        resp = await client.post("/cost-gate", json={"plan": plan}, headers=h)
+        assert resp.status_code == 422, resp.text
+    junk = {"resource_changes": [None, {"address": 1}, {"address": "a.b", "type": "aws_instance", "change": []},
+                                 {"address": "a.c", "type": "aws_ebs_volume",
+                                  "change": {"actions": ["create"], "after": {"type": "gp2", "size": {"x": 1}}}}],
+            "configuration": "nope"}
+    resp = await client.post("/cost-gate", json={"plan": junk}, headers=h)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["suggestions"] == []

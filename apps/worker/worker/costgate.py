@@ -30,6 +30,8 @@ _ENV_PATTERNS = (
     (Environment.DEV, re.compile(r"(^|[^a-z])(dev|develop|development|sandbox|test)([^a-z]|$)")),
 )
 LOG_RETENTION_DAYS = 30
+MIN_PEERS = 3  # fewer comparable resources than this is an anecdote, not evidence
+_SERVICE_TAGS = ("service", "Service", "app", "App", "application", "Application")
 
 
 @dataclass
@@ -42,6 +44,7 @@ class Peer:
     p999_cpu: float | None
     p999_mem: float | None
     name: str = ""
+    tags: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -64,11 +67,29 @@ def infer_env(*texts: str | None) -> Environment:
     return Environment.UNKNOWN
 
 
+def _dict(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
 def _changes(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Create/update entries of a plan; anything malformed is skipped, never raised on."""
+    rcs = plan.get("resource_changes") if isinstance(plan, dict) else None
+    if not isinstance(rcs, list):
+        return []
     out = []
-    for rc in plan.get("resource_changes") or []:
-        actions = set((rc.get("change") or {}).get("actions") or [])
-        if actions & {"create", "update"} and (rc.get("mode") in (None, "managed")):
+    for rc in rcs:
+        if not isinstance(rc, dict) or not isinstance(rc.get("address"), str) or not rc["address"]:
+            continue
+        if not isinstance(rc.get("type"), str):
+            continue
+        change = rc.get("change")
+        if not isinstance(change, dict):
+            continue
+        actions = change.get("actions")
+        if not isinstance(actions, list):
+            continue
+        acts = {a for a in actions if isinstance(a, str)}
+        if acts & {"create", "update"} and (rc.get("mode") in (None, "managed")):
             out.append(rc)
     return out
 
@@ -76,9 +97,50 @@ def _changes(plan: dict[str, Any]) -> list[dict[str, Any]]:
 def _region(plan: dict[str, Any], default: str) -> str:
     try:
         aws = plan["configuration"]["provider_config"]["aws"]["expressions"]["region"]
-        return str(aws.get("constant_value") or default)
-    except (KeyError, TypeError):
+        value = aws.get("constant_value")
+    except (KeyError, TypeError, AttributeError):
         return default
+    return value if isinstance(value, str) and re.fullmatch(r"[a-z]{2}(-[a-z]+)+-\d", value) else default
+
+
+def _number(v: Any) -> float | None:
+    """A plan value as a number: numeric strings ("0", "30") count, anything else is None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        f = float(v)
+    elif isinstance(v, str):
+        try:
+            f = float(v.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def _family(instance_type: str) -> str:
+    return instance_type.rsplit(".", 1)[0] if "." in instance_type else instance_type
+
+
+def _tag(tags: dict[str, Any], keys: tuple[str, ...]) -> str | None:
+    for k in keys:
+        v = tags.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip().lower()
+    return None
+
+
+def _comparable(peer: Peer, planned: str, tags: dict[str, Any]) -> bool:
+    """Same instance family, or the same service / Name tag."""
+    if peer.type and _family(peer.type) == _family(planned):
+        return True
+    ptags = peer.tags if isinstance(peer.tags, dict) else {}
+    svc = _tag(tags, _SERVICE_TAGS)
+    if svc and svc == _tag(ptags, _SERVICE_TAGS):
+        return True
+    name = _tag(tags, ("Name",))
+    return bool(name and name == _tag(ptags, ("Name",)))
 
 
 def _instance(
@@ -86,25 +148,28 @@ def _instance(
     peers: list[Peer],
 ) -> Suggestion | None:
     planned = after.get(attr)
-    if not isinstance(planned, str):
+    if not isinstance(planned, str) or not planned:
         return None
-    before = ((rc.get("change") or {}).get("before") or {}).get(attr)
+    before = _dict(_dict(rc.get("change")).get("before")).get(attr)
     if before == planned:
         return None  # an update that does not touch the size
-    tags = after.get("tags") or {}
-    env = infer_env(rc.get("address"), str(tags.get("Environment") or tags.get("env") or ""), str(after.get("identifier") or ""))
+    tags = _dict(after.get("tags"))
+    env = infer_env(rc["address"], str(tags.get("Environment") or tags.get("env") or ""),
+                    str(after.get("identifier") or ""))
     engine = str(after.get("engine") or "postgres")
     lookup = (lambda t: catalog.ec2(region, t)) if kind == "ec2" else (lambda t: catalog.rds(region, t, engine))
     spec = lookup(planned)
     monthly = spec.monthly_usd if spec else None
     base = Suggestion(address=rc["address"], kind=kind, current=planned, suggested=None, monthly_usd=monthly,
                       monthly_savings_usd=0.0, reason="", evidence={"environment": env.value})
-    same = [p for p in peers if p.kind == kind and p.environment == env.value and p.p999_cpu is not None]
+    same = [p for p in peers if p.kind == kind and p.environment == env.value and _number(p.p999_cpu) is not None
+            and _comparable(p, planned, tags)]
     if spec is None:
         base.reason = f"{planned} is not in the price catalog for {region}."
         return base
     if not same:
-        base.reason = f"No scanned {kind.upper()} peers in {env.value} to compare with yet; cost shown only."
+        base.reason = (f"No scanned {kind.upper()} peers in {env.value} with the same instance family or service "
+                       "to compare with yet; cost shown only.")
         return base
     # Convert each peer's peak to the planned size: work in vCPU (or GiB) is conserved.
     cpu_peaks, mem_peaks = [], []
@@ -112,11 +177,17 @@ def _instance(
         ps = lookup(p.type)
         if ps is None:
             continue
-        cpu_peaks.append(float(p.p999_cpu) * ps.vcpu / spec.vcpu)
-        if p.p999_mem is not None:
-            mem_peaks.append(float(p.p999_mem) * ps.ram_gb / spec.ram_gb)
+        cpu_peaks.append(float(_number(p.p999_cpu) or 0.0) * ps.vcpu / spec.vcpu)
+        mem_v = _number(p.p999_mem)
+        if mem_v is not None:
+            mem_peaks.append(mem_v * ps.ram_gb / spec.ram_gb)
     if not cpu_peaks:
         base.reason = "Peers use types missing from the price catalog; cost shown only."
+        return base
+    if len(cpu_peaks) < MIN_PEERS:
+        base.evidence.update({"peers": len(cpu_peaks), "confidence": "low"})
+        base.reason = (f"Only {len(cpu_peaks)} comparable {env.value} peer(s) (need {MIN_PEERS}); "
+                       "too few to suggest a size. Cost shown only.")
         return base
     cpu, mem = max(cpu_peaks), (max(mem_peaks) if mem_peaks else None)
     base.evidence.update({"peers": len(cpu_peaks), "peer_cpu_p999_on_planned_pct": round(cpu, 1),
@@ -142,23 +213,30 @@ def review_plan(
     region = _region(plan, default_region)
     out: list[Suggestion] = []
     for rc in _changes(plan):
-        after = (rc.get("change") or {}).get("after") or {}
-        rtype = rc.get("type")
+        after = _dict(rc["change"].get("after"))
+        rtype = rc["type"]
         if rtype == "aws_instance":
             s = _instance(rc, "ec2", "instance_type", after, region, catalog, peers)
         elif rtype == "aws_db_instance":
             s = _instance(rc, "rds", "instance_class", after, region, catalog, peers)
         elif rtype == "aws_ebs_volume" and after.get("type") == "gp2":
-            size = float(after.get("size") or 0)
+            size = _number(after.get("size"))
+            if size is None and after.get("size") is not None:
+                continue  # unknown / malformed size: nothing sensible to price
+            size = size or 0.0
+            if size < 0 or size > 65536:
+                continue
             try:
                 gp2 = catalog.ebs_monthly(region, "gp2", size)
                 gp3 = catalog.ebs_monthly(region, "gp3", size)
-            except (PricingNotFoundError, TypeError):
+            except (PricingNotFoundError, TypeError, ValueError):
                 gp2 = gp3 = None
             s = Suggestion(address=rc["address"], kind="ebs", current="gp2", suggested="gp3", monthly_usd=gp2,
                            monthly_savings_usd=max(0.0, (gp2 or 0) - (gp3 or 0)),
                            reason="gp3 gives a 3,000 IOPS / 125 MB/s floor at a lower price than gp2.")
-        elif rtype == "aws_cloudwatch_log_group" and after.get("retention_in_days") in (None, 0):
+        elif rtype == "aws_cloudwatch_log_group" and (
+            after.get("retention_in_days") is None or _number(after.get("retention_in_days")) == 0
+        ):
             s = Suggestion(address=rc["address"], kind="logs", current="never expire",
                            suggested=f"retention_in_days = {LOG_RETENTION_DAYS}", monthly_usd=None,
                            monthly_savings_usd=0.0,
@@ -176,6 +254,16 @@ def _usd(v: float | None) -> str:
     return f"${v:,.0f}/mo" if v >= 10 else f"${v:,.2f}/mo"
 
 
+def _cell(v: Any) -> str:
+    """Text safe inside a markdown table cell."""
+    return " ".join(str(v).split()).replace("|", "\\|").replace("`", "\\`")
+
+
+def _code(v: Any) -> str:
+    """Inline code that cannot be broken out of (backticks swapped for a lookalike)."""
+    return "`" + " ".join(str(v).split()).replace("|", "\\|").replace("`", "\u02cb") + "`"
+
+
 def render_comment(suggestions: list[Suggestion]) -> str:
     """Markdown for the PR comment (stable marker so the Action can update one comment)."""
     head = "<!-- snipops-cost-gate -->\n## SnipOps cost gate\n\n"
@@ -187,8 +275,9 @@ def render_comment(suggestions: list[Suggestion]) -> str:
                      "similar resources actually run.\n" if act else "Nothing to change: sizes look right.\n"),
              "| Resource | Planned | Suggested | Planned cost | Saves | Why |", "|---|---|---|---|---|---|"]
     for s in suggestions:
-        lines.append(f"| `{s.address}` | `{s.current}` | {f'`{s.suggested}`' if s.suggested else '—'} | "
-                     f"{_usd(s.monthly_usd)} | {_usd(s.monthly_savings_usd) if s.monthly_savings_usd else '—'} | {s.reason} |")
+        lines.append(f"| {_code(s.address)} | {_code(s.current)} | {_code(s.suggested) if s.suggested else '—'} | "
+                     f"{_usd(s.monthly_usd)} | {_usd(s.monthly_savings_usd) if s.monthly_savings_usd else '—'} | "
+                     f"{_cell(s.reason)} |")
     lines.append("\n<sub>Advisory only: SnipOps never blocks a merge.</sub>")
     return "\n".join(lines)
 
