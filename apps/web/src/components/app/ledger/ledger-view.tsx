@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, GlassPanel, PageHeader, PanelHeader, Pager } from "@/components/app/primitives";
 import { api } from "@/lib/api/client";
 import type { LedgerEntry, LedgerSummary } from "@/lib/api/types";
-import { pct, shortDate, usd } from "@/lib/format";
+import { moneyDigits, pct, shortDate, usd } from "@/lib/format";
 import { useLedgerEntries, useLedgerSummary } from "@/lib/queries";
 import { LedgerTable } from "./ledger-table";
 
@@ -80,7 +80,7 @@ function Hero({ s }: { s: LedgerSummary | undefined }) {
             <NumberFlow
               value={s.realized_verified_annualized_usd}
               locales="en-US"
-              format={{ style: "currency", currency: "USD", maximumFractionDigits: 0 }}
+              format={{ style: "currency", currency: "USD", minimumFractionDigits: moneyDigits(s.realized_verified_annualized_usd), maximumFractionDigits: moneyDigits(s.realized_verified_annualized_usd) }}
               className="font-display text-6xl leading-none tracking-tight sm:text-7xl"
             />
           ) : (

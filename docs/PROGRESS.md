@@ -140,7 +140,7 @@ Round 2 (committed, `a9709eb`):
   applied from CloudShell with state in `snipops-trial-tfstate-135080595996` (`trial/terraform.tfstate`); stack
   `snipops-readonly` updated with `TfStateBucket`. Account `tf_state_bucket` and org min savings ($0, trial only) set
   in the database. Scan: gp2_to_gp3 finding, $0.40/mo, safety 1.000, Tier 1 `main.tf` via tfstate.
-* Bug: the Quick Wins table rounds savings to whole dollars, so $0.40 shows as "$0".
+* Fixed 2026-12-11: amounts under $10 now show cents across the app (Quick Wins, dashboard, PR pages); $0.40 no longer reads "$0".
 * Fixed 2026-12-10: "Open verified PR" failed with `terraform_init` because the repo pins `hashicorp/aws ~> 5.0` and
   the offline mirror held only 6.74.0. Both images now mirror 5.100.0 too, and an init that fails only because a
   provider version is missing is reported as skipped (like remote modules), not failed.
@@ -148,7 +148,7 @@ Round 2 (committed, `a9709eb`):
   time. The URL changes on every tunnel restart.
 * Done 2026-12-10: PR `ash41106/snipops-trial#1` opened from the real finding (validated, rollback.sh attached).
 * Bugs seen on it: the PR title reads "snipops-trial-volume 20 → gp3 (−$0/mo)" (should say gp2 and $0.40), and
-  "Predicted savings / mo" shows $0 (whole-dollar rounding again).
+  "Predicted savings / mo" shows $0 (whole-dollar rounding again; both fixed 2026-12-11).
 * 2026-12-11 module test: `snipops-trial` gained `modules/disk` (count = 2) called from `disks.tf` with for_each
   (alpha, beta): 4 gp2 volumes, applied from CloudShell together with the merged gp3 change to the main volume.
   Scan mapped all 4 through Terraform state to the full address (e.g. `module.data_disks["alpha"].aws_ebs_volume.this[1]`,

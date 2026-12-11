@@ -13,8 +13,11 @@ const compact = new Intl.NumberFormat("en-US", {
 export const usd = (n: number | null | undefined, opts: { compact?: boolean; whole?: boolean } = {}): string => {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
   if (opts.compact) return compact.format(n);
-  return (opts.whole ? whole : full).format(n);
+  // "whole" drops cents only from $10 up, so small savings like $0.40 never read as $0.
+  return (opts.whole && Math.abs(n) >= 10 ? whole : full).format(n);
 };
+export const moneyDigits = (n: number): number => (n !== 0 && Math.abs(n) < 10 ? 2 : 0);
+
 export const usdCompact = (n: number | null | undefined) => usd(n, { compact: true });
 
 export const pct = (n: number | null | undefined, digits = 1): string =>

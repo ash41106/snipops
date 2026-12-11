@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Inbox, RefreshCw } from "luci
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api/client";
-import { usd } from "@/lib/format";
+import { moneyDigits, usd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function GlassPanel({
@@ -112,7 +112,7 @@ export function KpiCard({
           <NumberFlow
             value={value}
             locales="en-US"
-            format={{ style: "currency", currency: "USD", maximumFractionDigits: 0 }}
+            format={{ style: "currency", currency: "USD", minimumFractionDigits: moneyDigits(value), maximumFractionDigits: moneyDigits(value) }}
             className="font-display text-[44px] leading-none tracking-tight"
           />
         )}
