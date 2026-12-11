@@ -153,7 +153,7 @@ async def remediate_finding(
         extra = [st.stop_section(wait_days=int(scream["wait_days"]), now=now)]
     elif stage == "finish":
         ops = st.finish_plan(finding)
-        extra = [st.finish_section(stopped_at=scream.get("stopped_at"), wait_days=int(scream["wait_days"]))]
+        extra = []  # written after the base branch is checked (what the PR really removes)
     else:
         ops, extra = finding.iac_mapping.patch_plan, []
     workspace = sandbox_root() / uuid.uuid4().hex
@@ -165,7 +165,12 @@ async def remediate_finding(
         repo_dir = await _clone(vcs, repo_full_name, base_branch, workspace)
         await _git(["checkout", "-b", branch], repo_dir)
         if stage == "finish":
-            ops = st.drop_missing_state_block(ops, repo_dir)
+            try:
+                ops, removes = st.drop_missing_state_block(ops, repo_dir, simulated=bool(scream.get("simulated")))
+            except st.StopBlockMissingError as exc:
+                raise RemediationNotAllowedError(str(exc)) from None
+            extra = [st.finish_section(stopped_at=scream.get("stopped_at"), wait_days=int(scream["wait_days"]),
+                                       removes_stop_block=removes)]
 
         try:
             patch = await run_patch_async(ops, repo_dir, dry_run=False)

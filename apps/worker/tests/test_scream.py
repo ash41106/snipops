@@ -81,10 +81,61 @@ def test_demo_sandbox_stops_instance_after_scream_merge():
     assert states[target] == "stopped"
 
 
-def test_finish_drops_the_stop_block_removal_when_the_block_is_absent(tmp_path: Path):
+STOP_BLOCK = (MAIN + '\nresource "aws_ec2_instance_state" "snipops_scream_legacy_report" {\n'
+              '  instance_id = aws_instance.legacy_report.id\n  state       = "stopped"\n}\n')
+
+
+def test_missing_stop_block_fails_live_and_is_skipped_in_demo(tmp_path: Path):
     (tmp_path / "main.tf").write_text(MAIN)
     ops = st.finish_plan(_finding())
-    kept = st.drop_missing_state_block(ops, tmp_path)
-    assert [o.block_labels[0] for o in kept] == ["aws_instance"]
-    (tmp_path / "main.tf").write_text(MAIN + '\nresource "aws_ec2_instance_state" "snipops_scream_legacy_report" {\n}\n')
-    assert len(st.drop_missing_state_block(ops, tmp_path)) == 2
+    with pytest.raises(st.StopBlockMissingError, match="may have been reverted"):
+        st.drop_missing_state_block(ops, tmp_path, simulated=False)
+    kept, removes = st.drop_missing_state_block(ops, tmp_path, simulated=True)
+    assert [o.block_labels[0] for o in kept] == ["aws_instance"] and removes is False
+    (tmp_path / "main.tf").write_text(STOP_BLOCK)
+    for simulated in (False, True):
+        kept, removes = st.drop_missing_state_block(ops, tmp_path, simulated=simulated)
+        assert len(kept) == 2 and removes is True
+
+
+def test_finish_section_only_claims_what_it_removes():
+    assert "and the temporary stop block" in st.finish_section(stopped_at=NOW, wait_days=14)
+    demo = st.finish_section(stopped_at=NOW, wait_days=14, removes_stop_block=False)
+    assert "stop block in the code to remove" in demo and "and the temporary stop block" not in demo
+
+
+def _service_finding():
+    f = _finding()
+    return f.model_copy(update={"iac_mapping": f.iac_mapping.model_copy(update={"file_path": "main.tf"})})
+
+
+@pytest.mark.skipif(resolve_binary("hcl-patcher") is None, reason="hcl-patcher not built")
+@pytest.mark.parametrize(("content", "simulated", "outcome"), [
+    (MAIN, False, "refused"),
+    (MAIN, True, "instance only"),
+    (STOP_BLOCK, False, "both"),
+])
+async def test_finish_stage_on_a_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content, simulated, outcome):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from remediation_fixtures import LocalBareVCS, make_bare_repo, make_resource
+    from worker.remediation import service
+
+    monkeypatch.setenv("SNIPOPS_SANDBOX_ROOT", str(tmp_path / "sandbox"))
+    vcs = LocalBareVCS(make_bare_repo(tmp_path, {"main.tf": content}))
+    scream = {"stage": "finish", "wait_days": 14, "stopped_at": NOW, "simulated": simulated}
+    kwargs = dict(vcs=vcs, resource=make_resource(rid="i-1"), finding=_service_finding(), repo_full_name="a/b",
+                  base_branch="main", now=NOW, scream=scream)
+    if outcome == "refused":
+        with pytest.raises(service.RemediationNotAllowedError, match="stop block not found on the base branch"):
+            await service.remediate_finding(**kwargs)
+        assert vcs.created == []  # no PR opened
+        return
+    res = await service.remediate_finding(**kwargs)
+    body = vcs.created[-1]["body"]
+    assert 'aws_instance" "legacy_report"' in res.unified_diff
+    if outcome == "both":
+        assert "aws_ec2_instance_state" in res.unified_diff and "and the temporary stop block" in body
+    else:
+        assert "aws_ec2_instance_state" not in res.unified_diff and "no stop block in the code" in body

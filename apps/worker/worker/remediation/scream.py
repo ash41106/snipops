@@ -92,18 +92,31 @@ def finish_plan(finding: EvaluatedFinding) -> list[PatchOp]:
     return [state, op]
 
 
-def drop_missing_state_block(ops: list[PatchOp], repo_dir: Path) -> list[PatchOp]:
-    """Keep the stop block's removal only when the block is really in the file. A simulated (demo) merge
-    never changes the repository, so the delete PR then only removes the instance."""
-    out = []
+STOP_BLOCK_MISSING = "stop block not found on the base branch; the stop PR may have been reverted"
+
+
+class StopBlockMissingError(ValueError):
+    """The live base branch no longer has the scream-test stop block."""
+
+
+def drop_missing_state_block(ops: list[PatchOp], repo_dir: Path, *, simulated: bool) -> tuple[list[PatchOp], bool]:
+    """Check the stop block before the delete PR. Returns ``(ops, removes_stop_block)``.
+
+    Live repos: the merged stop PR put the block on the base branch, so a missing block means the stop
+    was reverted; raise instead of deleting an instance that may be running again. Demo (``simulated``):
+    a simulated merge never changes the repository, so only the instance is removed."""
+    out, removes = [], False
     for op in ops:
         if op.op == "remove_block" and op.block_labels[:1] == [STATE_TYPE]:
             path = repo_dir / op.file
             text = path.read_text(encoding="utf-8") if path.is_file() else ""
             if not re.search(rf'resource\s+"{STATE_TYPE}"\s+"{re.escape(op.block_labels[1])}"', text):
+                if not simulated:
+                    raise StopBlockMissingError(STOP_BLOCK_MISSING)
                 continue
+            removes = True
         out.append(op)
-    return out
+    return out, removes
 
 
 def stop_rollback(resource_id: str, region: str, commit_sha: str) -> str:
@@ -133,17 +146,19 @@ def stop_section(*, wait_days: int, now: datetime) -> str:
     )
 
 
-def finish_section(*, stopped_at: datetime | None, wait_days: int) -> str:
+def finish_section(*, stopped_at: datetime | None, wait_days: int, removes_stop_block: bool = True) -> str:
     since = f" since {stopped_at.date().isoformat()}" if stopped_at else ""
+    what = "it and the temporary stop block" if removes_stop_block else (
+        "it (the stop was simulated, so there is no stop block in the code to remove)")
     return (
         "## Scream Test Result\n\n"
         f"The instance has been stopped{since} ({wait_days}-day scream test) and nobody started it again or asked "
-        "for it back. This PR deletes it and the temporary stop block.\n"
+        f"for it back. This PR deletes {what}.\n"
     )
 
 
 __all__ = [
     "BRANCH_PREFIX", "DEFAULT_WAIT_DAYS", "MAX_WAIT_DAYS", "MIN_WAIT_DAYS",
-    "drop_missing_state_block", "finish_plan", "finish_section", "state_block_name", "stop_plan", "stop_rollback", "stop_section",
+    "STOP_BLOCK_MISSING", "StopBlockMissingError", "drop_missing_state_block", "finish_plan", "finish_section", "state_block_name", "stop_plan", "stop_rollback", "stop_section",
     "unsupported_reason", "unsupported_reason_raw",
 ]

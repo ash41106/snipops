@@ -503,7 +503,9 @@ async def scream_test_finish(finding_id: str, ctx: Ctx = engineer) -> dict[str, 
     job_id = await runner.submit(
         "remediation", ctx.org_id, ctx.user_id,
         {"finding_id": str(fid), "user_id": str(ctx.user_id), "override_safety": False,
-         "scream": {"stage": "finish", "wait_days": state["wait_days"], "stopped_at": state["stopped_at"]}},
+         "scream": {"stage": "finish", "wait_days": state["wait_days"], "stopped_at": state["stopped_at"],
+                    # demo merges never touch the repo, so only then may the stop block be absent
+                    "simulated": state.get("stop_pr_state") == "simulated_merged"}},
         lock_key=remediation_lock(fid),
     )
     return {"job_id": str(job_id)}

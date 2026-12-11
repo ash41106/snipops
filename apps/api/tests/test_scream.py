@@ -104,6 +104,7 @@ async def test_scream_test_lifecycle(client: httpx.AsyncClient, monkeypatch: pyt
     resp = await client.post(url + "/finish", headers=h)
     assert resp.status_code == 200, resp.text
     assert submitted[-1]["scream"]["stage"] == "finish" and submitted[-1]["scream"]["stopped_at"]
+    assert submitted[-1]["scream"]["simulated"] is False  # a live merge: the stop block must be in the repo
 
 
 async def test_scream_test_unavailable_inside_modules(client: httpx.AsyncClient) -> None:
@@ -310,3 +311,25 @@ async def test_demo_scream_shows_the_screamed_path(client: httpx.AsyncClient) ->
         from app.services.ledger import applied_changes
 
         assert (await applied_changes(s, ids["oid"]))["i-0abc"]["scream_stop"] is False
+
+
+async def test_finish_marks_simulated_stop_merges(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.routers import findings as fr
+
+    submitted: list[dict[str, Any]] = []
+
+    async def fake_submit(kind: str, org: Any, user: Any, payload: dict[str, Any], **_: Any) -> uuid.UUID:
+        submitted.append(payload)
+        return uuid.uuid4()
+
+    monkeypatch.setattr(fr.runner, "submit", fake_submit)
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    await _stop_pr(ids, merged_days_ago=0.01)
+    async with tenant_session(ids["oid"]) as s:
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.finding_id == ids["fid"]))).scalar_one()
+        pr.pr_state = "simulated_merged"
+    await _resource(ids, "stopped", seen_days_ago=0)
+    resp = await client.post(f"/findings/{ids['finding_id']}/scream-test/finish", headers=session["headers"])
+    assert resp.status_code == 200, resp.text
+    assert submitted[-1]["scream"]["simulated"] is True

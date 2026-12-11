@@ -53,7 +53,7 @@ async def scream_state(s: Any, org_id: Any, finding: WasteFinding, resource: Clo
         )
     ).scalars().first() or {}
     wait = int(meta.get("wait_days") or st.DEFAULT_WAIT_DAYS)
-    out.update(wait_days=wait, stop_pr_id=str(stop.id))
+    out.update(wait_days=wait, stop_pr_id=str(stop.id), stop_pr_state=stop.pr_state)
     if finish is not None:
         out.update(finish_pr_id=str(finish.id), stage="finished" if finish.pr_state in MERGED else "deleting")
         return out
