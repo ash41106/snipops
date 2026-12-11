@@ -119,6 +119,14 @@ def _number(v: Any) -> float | None:
     return f if f == f and f not in (float("inf"), float("-inf")) else None
 
 
+def _pct(v: Any) -> float | None:
+    """A utilisation percentage: NaN / non-numbers / negatives are dropped, values above 100 clamped."""
+    n = _number(v)
+    if n is None or n < 0:
+        return None
+    return min(n, 100.0)
+
+
 def _family(instance_type: str) -> str:
     return instance_type.rsplit(".", 1)[0] if "." in instance_type else instance_type
 
@@ -162,7 +170,7 @@ def _instance(
     monthly = spec.monthly_usd if spec else None
     base = Suggestion(address=rc["address"], kind=kind, current=planned, suggested=None, monthly_usd=monthly,
                       monthly_savings_usd=0.0, reason="", evidence={"environment": env.value})
-    same = [p for p in peers if p.kind == kind and p.environment == env.value and _number(p.p999_cpu) is not None
+    same = [p for p in peers if p.kind == kind and p.environment == env.value and _pct(p.p999_cpu) is not None
             and _comparable(p, planned, tags)]
     if spec is None:
         base.reason = f"{planned} is not in the price catalog for {region}."
@@ -177,8 +185,8 @@ def _instance(
         ps = lookup(p.type)
         if ps is None:
             continue
-        cpu_peaks.append(float(_number(p.p999_cpu) or 0.0) * ps.vcpu / spec.vcpu)
-        mem_v = _number(p.p999_mem)
+        cpu_peaks.append(float(_pct(p.p999_cpu) or 0.0) * ps.vcpu / spec.vcpu)
+        mem_v = _pct(p.p999_mem)
         if mem_v is not None:
             mem_peaks.append(mem_v * ps.ram_gb / spec.ram_gb)
     if not cpu_peaks:

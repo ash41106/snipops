@@ -107,3 +107,15 @@ def test_numeric_string_retention_and_markdown_escaping():
     row = [ln for ln in md.splitlines() if ln.startswith("| `aws_x")][0]
     assert row.count(" | ") == 5  # still 6 columns
     assert "\\|" in row and "line1 line2" in row and "\\`x\\`" in row
+
+
+def test_negative_or_nan_peer_peaks_are_dropped():
+    plan = _plan(_rc("aws_instance.api_prod", "aws_instance", {"instance_type": "m6i.large"}))
+    bad = [Peer(kind="ec2", type="m6i.large", environment="prod", p999_cpu=v, p999_mem=float("nan"))
+           for v in (-12.0, float("nan"), "abc")]
+    [s] = review_plan(plan, peers=bad, catalog=CAT)
+    assert s.suggested is None and "No scanned" in s.reason
+    mixed = bad + [Peer(kind="ec2", type="m6i.large", environment="prod", p999_cpu=90.0, p999_mem=-5.0)] * 3
+    [s] = review_plan(plan, peers=mixed, catalog=CAT)
+    assert s.evidence["peers"] == 3 and s.evidence["peer_mem_p999_on_planned_pct"] is None
+    assert "-" not in s.reason.split("CPU")[0].split()[-2] and "nan" not in render_comment([s]).lower()

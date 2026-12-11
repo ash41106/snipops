@@ -251,6 +251,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - Owner detective: SnipOps bot and *[bot] commits no longer count; CODEOWNERS `*` stays inside one path segment and `**` crosses them. Worker scream test skips when hcl-patcher is not built.
   - Hidden tax: log groups tagged retention/keep/legal-hold/compliance (or with audit/SOX/PCI/HIPAA-style tag values) are skipped; stored-log price is per region (fallback $0.03/GB-month). Live discovery does not fetch log-group tags yet (needs logs:ListTagsForResource), so tags apply when the provider supplies them.
   - Hidden tax (round 2): keep-words only count as whole words under purpose/classification-style keys (housekeeping, legal-tech, security-platform no longer skip); falsy values like compliance=false never protect a group.
+  - Cost gate (round 2): peers with negative, NaN or non-numeric P99.9 CPU/memory are dropped (values over 100% clamped).
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.
