@@ -51,7 +51,7 @@ async def test_success_creates_branch_commit_pr_and_cleans(tmp_path: Path, sandb
     res = await service.remediate_finding(
         vcs=vcs, resource=make_resource(), finding=make_finding(), repo_full_name="acme/infra",
         base_branch="main", now=NOW, actor_email="dev@acme.test")
-    assert res.branch_name == "finops/remediate-i-0abc123-20260310"
+    assert res.branch_name == "finops/remediate-i-0abc123-20260310-120000"
     assert res.commit_sha and res.validation.passed and res.pr_number == 7 and res.pr_state == "open"
     assert "rollback_" not in res.rollback_script and "git revert --no-edit" in res.rollback_script
     assert res.commit_sha in res.rollback_script

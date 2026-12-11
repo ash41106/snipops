@@ -69,7 +69,7 @@ def sandbox_root() -> Path:
 
 def branch_name(resource_id: str, now: datetime) -> str:
     safe = re.sub(r"[^A-Za-z0-9._-]", "-", resource_id)
-    return f"finops/remediate-{safe}-{now:%Y%m%d}"
+    return f"finops/remediate-{safe}-{now:%Y%m%d-%H%M%S}"
 
 
 def _git_sync(args: list[str], cwd: Path, *, identity: bool = False) -> str:

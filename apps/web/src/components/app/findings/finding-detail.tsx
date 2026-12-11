@@ -358,8 +358,9 @@ export function FindingDetailView({ id }: { id: string }) {
   const f = q.data;
   const canAct = me.data?.user.role !== "viewer";
   // manual_pr_allowed=false means runbook only; requires_override means an admin may force a PR.
+  const livePr = f.pr !== null && f.pr.pr_state !== "closed";
   const actionable =
-    (f.status === "open" || f.status === "blocked_safety") && !f.pr && f.manual_pr_allowed && !f.override_blocked_reason;
+    (f.status === "open" || f.status === "blocked_safety") && !livePr && f.manual_pr_allowed && !f.override_blocked_reason;
   const overrideNeedsAdmin = f.requires_override && me.data?.user.role !== "admin";
 
   return (
@@ -391,13 +392,14 @@ export function FindingDetailView({ id }: { id: string }) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {f.pr ? (
-              <Button asChild className={blackPill}>
+            {f.pr && (
+              <Button asChild className={livePr ? blackPill : "rounded-full"} variant={livePr ? undefined : "outline"}>
                 <Link href={`/prs/${f.pr.id}`}>
                   <GitPullRequest /> View PR {f.pr.pr_number ? `#${f.pr.pr_number}` : ""}
                 </Link>
               </Button>
-            ) : (
+            )}
+            {!livePr && (
               actionable && (
                 <Button
                   className={blackPill}
@@ -409,7 +411,7 @@ export function FindingDetailView({ id }: { id: string }) {
                 </Button>
               )
             )}
-            {f.status === "open" && !f.pr && (
+            {f.status === "open" && !livePr && (
               <Button variant="outline" className="rounded-full" disabled={!canAct} onClick={() => setDismiss(true)}>
                 <Ban /> Dismiss
               </Button>

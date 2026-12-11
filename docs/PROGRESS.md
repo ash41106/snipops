@@ -160,6 +160,10 @@ Round 2 (committed, `a9709eb`):
   409 `covered_by_pr`, and one held back (dismissed, ignored, blocked) stops the shared PR (`shared_with_held`). The PR
   body has a "Shared Change" table and combined savings; webhooks move siblings with the PR. PR titles now compare
   the same attribute (gp2 → gp3, not "20 → gp3") and show cents under $10. PRs #2-#5 closed on GitHub and in SnipOps.
+* Verified 2026-12-11: one manual PR from snipops-trial-alpha-0 opened PR #6 "+3 more gp2 → gp3 (−$0.08/mo)" and moved all
+  four module disks to `pr_created`. Two fixes on the way: the finding page now offers "Open verified PR" again when
+  its last PR is closed, and PR branches carry the time (`-YYYYMMDD-HHMMSS`) so a second PR the same day does not hit
+  the closed PR's branch.
 * Slow network (about 24 kB/s) broke three image rebuilds; pip now waits 120 s with 10 retries. The running api and
   worker images were patched by layering the changed files on the old images; rebuild properly when the network allows.
 * Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
