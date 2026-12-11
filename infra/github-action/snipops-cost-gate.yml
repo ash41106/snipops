@@ -58,6 +58,7 @@ jobs:
             -H "Authorization: Bearer $SNIPOPS_TOKEN" -H "Content-Type: application/json" \
             --data-binary @"$RUNNER_TEMP/body.json")
           [ $? -eq 0 ] || note "SnipOps unreachable: could not connect to the SnipOps API. The PR was not checked."
+          [ "$code" = "413" ] && note "Skipped: the plan is too large to check (SnipOps accepts up to 5 MiB of plan JSON). Split the root module or check it by hand."
           [ "$code" = "200" ] || note "SnipOps unreachable: the API answered HTTP $code. The PR was not checked."
           jq -er .comment_markdown "$RUNNER_TEMP/answer.json" > "$RUNNER_TEMP/comment.md" \
             || note "SnipOps unreachable: the answer could not be read. The PR was not checked."

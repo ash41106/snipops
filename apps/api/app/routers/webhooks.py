@@ -157,7 +157,9 @@ async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
     async with tenant_session(org_id) as s:
         seen = (
             await s.execute(
-                select(AuditLog.meta).where(AuditLog.org_id == org_id, AuditLog.action == "intent_rule_added")
+                select(AuditLog.meta).where(
+                    AuditLog.org_id == org_id, AuditLog.action.in_(["intent_rule_added", "intent_rule_rejected"])
+                )
             )
         ).scalars().all()
         for meta in seen:

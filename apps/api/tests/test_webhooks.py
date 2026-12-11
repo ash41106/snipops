@@ -223,8 +223,15 @@ async def test_snipops_comment_with_bad_until_is_rejected(client: httpx.AsyncCli
         body, headers = _signed(payload, "issue_comment")
         resp = await client.post("/webhooks/github", content=body, headers=headers)
         assert resp.status_code == 200 and resp.json()["status"] == "rejected"
+        again = await client.post("/webhooks/github", content=body, headers=headers)  # redelivery
+        assert again.json()["status"] == "ignored"
     async with tenant_session(oid) as s:
         assert await learned_team_rules(s, oid) == []
+        from app.db.models import AuditLog
+
+        rejected = (await s.execute(select(AuditLog).where(AuditLog.org_id == oid,
+                                                           AuditLog.action == "intent_rule_rejected"))).scalars().all()
+        assert len(rejected) == 2  # one per comment, none for the redeliveries
     detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
     assert detail["status"] == "pr_created"
 

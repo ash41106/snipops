@@ -106,3 +106,18 @@ async def test_demoted_user_loses_engineer_token_powers(client: httpx.AsyncClien
     resp = await client.post(f"/findings/{ids['finding_id']}/remediate", headers=api)
     assert resp.status_code == 403, resp.text
     assert (await client.get("/findings", headers=api)).status_code == 200  # still a viewer
+
+
+async def test_concurrent_token_creation_respects_the_cap(client: httpx.AsyncClient) -> None:
+    import asyncio
+
+    from app.routers.auth import MAX_ACTIVE_API_TOKENS
+
+    session = await register(client)
+    h = session["headers"]
+    for i in range(MAX_ACTIVE_API_TOKENS - 1):
+        assert (await client.post("/auth/api-tokens", json={"name": f"t{i}"}, headers=h)).status_code == 200
+    burst = await asyncio.gather(*[client.post("/auth/api-tokens", json={"name": f"b{i}"}, headers=h) for i in range(4)])
+    assert sorted(r.status_code for r in burst) == [200, 409, 409, 409]
+    active = [t for t in (await client.get("/auth/api-tokens", headers=h)).json()["items"] if not t["revoked"]]
+    assert len(active) == MAX_ACTIVE_API_TOKENS

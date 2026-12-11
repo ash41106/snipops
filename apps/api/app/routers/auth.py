@@ -246,19 +246,21 @@ async def create_api_token(
 
     from app.services.api_tokens import list_tokens
 
-    async with ctx.tx() as s:
-        now_iso = datetime.now(UTC).isoformat()
-        active = [t for t in await list_tokens(s, ctx.org_id, ctx.user_id)
-                  if not t["revoked"] and str(t.get("expires_at") or "") > now_iso]
-    if len(active) >= MAX_ACTIVE_API_TOKENS:
-        raise ApiError(409, "too_many_tokens",
-                       f"You already have {MAX_ACTIVE_API_TOKENS} active API tokens; revoke one first")
     token, expires = create_access_token(
         settings, user_id=ctx.user_id, org_id=ctx.org_id, role=body.role, ttl=timedelta(days=body.days), kind="api"
     )
     jti = decode_access_token(settings, token).jti
     name = clean_text(body.name)
+    # Count and record in one transaction, holding the user's row lock (Postgres; SQLite serialises
+    # writers anyway), so two concurrent requests cannot both pass the cap.
     async with ctx.tx() as s:
+        await s.execute(select(User.id).where(User.id == ctx.user_id, User.org_id == ctx.org_id).with_for_update())
+        now_iso = datetime.now(UTC).isoformat()
+        active = [t for t in await list_tokens(s, ctx.org_id, ctx.user_id)
+                  if not t["revoked"] and str(t.get("expires_at") or "") > now_iso]
+        if len(active) >= MAX_ACTIVE_API_TOKENS:
+            raise ApiError(409, "too_many_tokens",
+                           f"You already have {MAX_ACTIVE_API_TOKENS} active API tokens; revoke one first")
         add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="api_token_created", target_id=jti,
                   metadata={"name": name, "role": body.role, "expires_at": expires.isoformat()})
     return {"id": jti, "name": name, "role": body.role, "expires_at": expires.isoformat(), "token": token}
