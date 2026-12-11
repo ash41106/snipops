@@ -258,6 +258,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - MCP (round 4): docstring recommends the long-lived API token (as the README does); list limit clamped to 1-100; API URL must be http(s). Also fixed a NameError in the replay network check left by the previous commit (test added).
   - API (round 4): cost gate enforces the 5 MiB body limit (413, header and streamed bytes; bad JSON 422); at most 20 active API tokens per user (409); test that a demoted user's engineer token gets 403 on remediate.
   - Owner/hidden tax (round 4): CloudTrail creator skips root, AWSServiceRoleFor*, AWS-service and CI/Terraform/automation sessions; a timezone-less log-group created_at is read as UTC and a missing one records `specs.retention_skip_reason`.
+  - Cost-gate Action (round 4): fully advisory. A failed plan, missing secrets, curl failure or non-200 answer posts a "SnipOps unreachable"/skipped note and exits 0; the comment step never fails the build.
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.

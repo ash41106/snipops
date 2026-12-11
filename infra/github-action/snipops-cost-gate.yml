@@ -27,6 +27,8 @@ jobs:
         with:
           terraform_wrapper: false
       - name: Plan
+        id: plan
+        continue-on-error: true   # advisory: a broken plan must not fail the PR
         working-directory: ${{ env.TF_DIR }}
         run: |
           terraform init -input=false
@@ -34,25 +36,42 @@ jobs:
           terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
       - name: Ask SnipOps
         id: snipops
-        continue-on-error: true
+        if: always()
         env:
           SNIPOPS_API_URL: ${{ secrets.SNIPOPS_API_URL }}
           SNIPOPS_TOKEN: ${{ secrets.SNIPOPS_TOKEN }}
           PR_REF: ${{ github.repository }}#${{ github.event.pull_request.number }}
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
         run: |
+          # Advisory only: every failure becomes a note in the comment, never a red build.
+          set +e
+          note() {
+            printf '<!-- snipops-cost-gate -->\n## SnipOps cost gate\n\n%s\n\n<sub>Advisory only: SnipOps never blocks a merge.</sub>\n' "$1" \
+              > "$RUNNER_TEMP/comment.md"
+            exit 0
+          }
+          [ "$PLAN_OUTCOME" = "success" ] || note "Skipped: \`terraform plan\` did not finish, so there was nothing to check."
+          [ -n "$SNIPOPS_API_URL" ] && [ -n "$SNIPOPS_TOKEN" ] || note "SnipOps unreachable: SNIPOPS_API_URL / SNIPOPS_TOKEN secrets are not set."
           jq -n --slurpfile plan "$RUNNER_TEMP/plan.json" --arg pr "$PR_REF" \
-            '{plan: $plan[0], pull_request: $pr}' > "$RUNNER_TEMP/body.json"
-          curl -sSf -X POST "$SNIPOPS_API_URL/api/v1/cost-gate" \
+            '{plan: $plan[0], pull_request: $pr}' > "$RUNNER_TEMP/body.json" || note "Skipped: the plan JSON could not be read."
+          code=$(curl -sS --max-time 120 -o "$RUNNER_TEMP/answer.json" -w '%{http_code}' -X POST "$SNIPOPS_API_URL/api/v1/cost-gate" \
             -H "Authorization: Bearer $SNIPOPS_TOKEN" -H "Content-Type: application/json" \
-            --data-binary @"$RUNNER_TEMP/body.json" > "$RUNNER_TEMP/answer.json"
-          jq -r .comment_markdown "$RUNNER_TEMP/answer.json" > "$RUNNER_TEMP/comment.md"
+            --data-binary @"$RUNNER_TEMP/body.json")
+          [ $? -eq 0 ] || note "SnipOps unreachable: could not connect to the SnipOps API. The PR was not checked."
+          [ "$code" = "200" ] || note "SnipOps unreachable: the API answered HTTP $code. The PR was not checked."
+          jq -er .comment_markdown "$RUNNER_TEMP/answer.json" > "$RUNNER_TEMP/comment.md" \
+            || note "SnipOps unreachable: the answer could not be read. The PR was not checked."
+          exit 0
       - name: Comment
-        if: steps.snipops.outcome == 'success'
+        if: always()
+        continue-on-error: true   # e.g. fork PRs get a read-only token
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require("fs");
-            const body = fs.readFileSync(`${process.env.RUNNER_TEMP}/comment.md`, "utf8");
+            const path = `${process.env.RUNNER_TEMP}/comment.md`;
+            if (!fs.existsSync(path)) return;
+            const body = fs.readFileSync(path, "utf8");
             const { owner, repo } = context.repo;
             const issue_number = context.payload.pull_request.number;
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
