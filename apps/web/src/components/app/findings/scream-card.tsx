@@ -77,7 +77,8 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
   const s = q.data;
   if (!s) return null;
   const meta = STAGE[s.stage];
-  const unavailable = s.stage === "unavailable" || !s.supported;
+  // `supported` is a start-time answer; a test already under way keeps its stage and shows guard_warning.
+  const unavailable = s.stage === "unavailable" || (!s.supported && !s.stop_pr_id);
   const working = busy || !!jobId;
   const prId = s.finish_pr_id ?? s.stop_pr_id;
 
@@ -86,6 +87,11 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
       <PanelHeader title="Scream test" description="Stop, wait, then delete" actions={<Pill tone={meta.tone}>{meta.label}</Pill>} />
       <div className="space-y-3 px-5 pb-4 pt-3 text-xs">
         {meta.text && <p className="leading-relaxed text-muted-foreground">{meta.text}</p>}
+        {s.guard_warning && (
+          <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 font-medium leading-relaxed">
+            {s.guard_warning}
+          </p>
+        )}
         {unavailable && s.reason && (
           <p className="leading-relaxed text-muted-foreground">
             Scream test unavailable: <span className="font-medium text-foreground">{s.reason}</span>
@@ -113,7 +119,7 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
             <PowerOff /> {working ? "Opening stop PR…" : `Start ${wait}-day scream test`}
           </Button>
         )}
-        {s.stage === "ready" && !unavailable && (
+        {s.stage === "ready" && !s.guard_warning && (
           <Button className={`${blackPill} w-full`} disabled={!canAct || working}
             onClick={() => run(() => api.findings.screamFinish(finding.id))}>
             <Trash2 /> {working ? "Opening delete PR…" : "Open the delete PR"}

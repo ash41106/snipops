@@ -612,6 +612,7 @@ export interface ScreamState {
   finish_pr_id: string | null;
   stopped_at: string | null;
   ends_at: string | null;
+  guard_warning?: string | null;
 }
 
 export interface ApiToken {

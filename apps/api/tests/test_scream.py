@@ -149,7 +149,9 @@ async def test_scream_finish_rechecks_protected_tag(client: httpx.AsyncClient, m
         r = (await s.execute(select(CloudResource).where(CloudResource.id == ids["resource"]))).scalar_one()
         r.tags = {"finops-ignore": "true"}
     st = (await client.get(url, headers=h)).json()
-    assert st["stage"] == "blocked" and not st["supported"] and "protected" in st["reason"]
+    # The running test stays visible (supported is a start-time answer) with a warning to back out.
+    assert st["stage"] == "blocked" and st["supported"] and st["stop_pr_id"]
+    assert "protected" in st["guard_warning"] and "Revert the stop PR" in st["guard_warning"]
     resp = await client.post(url + "/finish", headers=h)
     assert resp.status_code == 409
 
@@ -211,3 +213,21 @@ async def test_scream_finish_job_rechecks_guard(client: httpx.AsyncClient, monke
         await run_remediation_job(ids["oid"], _Tracker(), {  # type: ignore[arg-type]
             "finding_id": ids["finding_id"], "user_id": None,
             "scream": {"stage": "finish", "wait_days": 14, "stopped_at": None}})
+
+
+async def test_guard_mid_test_keeps_stage_and_warns(client: httpx.AsyncClient) -> None:
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    await _stop_pr(ids, merged_days_ago=2)
+    await _resource(ids, "stopped", seen_days_ago=0)
+    async with tenant_session(ids["oid"]) as s:
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.safety_score = 0.1
+    url = f"/findings/{ids['finding_id']}/scream-test"
+    st = (await client.get(url, headers=session["headers"])).json()
+    assert st["stage"] == "waiting" and st["supported"] and st["reason"] is None
+    assert "safety gate" in st["guard_warning"]
+    async with tenant_session(ids["oid"]) as s:
+        f = (await s.execute(select(WasteFinding).where(WasteFinding.id == ids["fid"]))).scalar_one()
+        f.safety_score = 0.95
+    assert (await client.get(url, headers=session["headers"])).json()["guard_warning"] is None

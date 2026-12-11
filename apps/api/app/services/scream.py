@@ -27,8 +27,6 @@ async def scream_state(s: Any, org_id: Any, finding: WasteFinding, resource: Clo
 
     reason = st.unsupported_reason_raw(finding.finding_type, finding.iac_mapping)
     guard = await scream_guard(s, org_id, finding, resource)
-    if reason is None and guard is not None:
-        reason = guard[1]
     prs = (
         await s.execute(
             select(RemediationPR).where(RemediationPR.org_id == org_id, RemediationPR.finding_id == finding.id)
@@ -37,11 +35,17 @@ async def scream_state(s: Any, org_id: Any, finding: WasteFinding, resource: Clo
     ).scalars().all()
     stop = next((p for p in reversed(prs) if _stage_of(p) == "stop" and p.pr_state != "closed"), None)
     finish = next((p for p in reversed(prs) if _stage_of(p) == "finish" and p.pr_state != "closed"), None)
+    if stop is None and reason is None and guard is not None:
+        reason = guard[1]  # start-time check: a new scream test cannot begin
     out: dict[str, Any] = {"supported": reason is None, "reason": reason, "stage": "available" if reason is None else "unavailable",
                            "wait_days": st.DEFAULT_WAIT_DAYS, "stop_pr_id": None, "finish_pr_id": None,
-                           "stopped_at": None, "ends_at": None}
+                           "stopped_at": None, "ends_at": None, "guard_warning": None}
     if stop is None:
         return out
+    if guard is not None and finish is None:
+        # The test is already running: keep showing it, but say the delete is off and how to back out.
+        out["guard_warning"] = (f"The delete is blocked: {guard[1]}. Revert the stop PR (or close it if it is "
+                                "still open) to bring the instance back.")
     meta = (
         await s.execute(
             select(AuditLog.meta).where(AuditLog.org_id == org_id, AuditLog.action == "scream_test_started",
