@@ -80,6 +80,7 @@ exit /b 0
 call :setup || exit /b 1
 set "FAILED=0"
 "%PY%" -m pytest apps/worker/tests apps/api/tests -q || set "FAILED=1"
+"%PY%" -m pytest apps/mcp -q -p no:cacheprovider || set "FAILED=1"
 pushd packages\hcl-patcher
 "%GO%" test ./... || set "FAILED=1"
 popd

@@ -201,6 +201,11 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - IAM: both permissions added to `infra/customer-iam-template.yaml` and `infra/customer-iam-module.tf`. The live
     trial role does not have them yet: the scan logs a warning and carries on (update the stack after the tests).
   - Demo data has no log groups yet, so the demo figures (42 resources, 34 findings) are unchanged.
+* Done: **#19 MCP server** (`apps/mcp/snipops_mcp.py`, standard library only, README alongside). Coding agents
+  get six tools: list findings, findings for a Terraform file, finding evidence (replay, owner), safety check,
+  exact patch, and open a validated PR (the only write; nothing changes in AWS). Auth by token, login or demo.
+  Tests: `apps/mcp/test_snipops_mcp.py` (also run by `run.bat test`). Not yet tried against a running API
+  (the Docker stack holds the live trial data; try it on run.bat later).
 
 ## 5. Open decisions for the owner
 
