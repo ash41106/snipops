@@ -255,7 +255,8 @@ async def list_api_tokens(ctx: Ctx = Depends(current_ctx)) -> dict[str, Any]:
     from app.services.api_tokens import list_tokens
 
     async with ctx.tx() as s:
-        return {"items": await list_tokens(s, ctx.org_id)}
+        owner = None if ctx.role == "admin" else ctx.user_id  # admins see every token in the org
+        return {"items": await list_tokens(s, ctx.org_id, owner)}
 
 
 @router.delete("/auth/api-tokens/{token_id}", status_code=204)
@@ -266,7 +267,8 @@ async def revoke_api_token(
 
     _require_session(request, settings)
     async with ctx.tx() as s:
-        known = {t["id"]: t for t in await list_tokens(s, ctx.org_id)}
+        owner = None if ctx.role == "admin" else ctx.user_id  # non-admins revoke only their own tokens
+        known = {t["id"]: t for t in await list_tokens(s, ctx.org_id, owner)}
         if token_id not in known:
             raise ApiError(404, "not_found", "API token not found")
         if not known[token_id]["revoked"]:

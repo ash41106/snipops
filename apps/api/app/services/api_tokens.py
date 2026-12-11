@@ -30,7 +30,8 @@ async def is_revoked(org_id: uuid.UUID, jti: str | None) -> bool:
     return hit is not None
 
 
-async def list_tokens(s: Any, org_id: uuid.UUID) -> list[dict[str, Any]]:
+async def list_tokens(s: Any, org_id: uuid.UUID, owner_id: uuid.UUID | None = None) -> list[dict[str, Any]]:
+    """Tokens of the org; with ``owner_id`` only the ones that user created."""
     rows = (
         await s.execute(
             select(AuditLog).where(
@@ -43,7 +44,10 @@ async def list_tokens(s: Any, org_id: uuid.UUID) -> list[dict[str, Any]]:
     for r in rows:
         if r.action != "api_token_created":
             continue
+        if owner_id is not None and r.actor_user_id != owner_id:
+            continue
         m = r.meta or {}
         out.append({"id": r.target_id, "name": m.get("name"), "role": m.get("role"), "expires_at": m.get("expires_at"),
-                    "created_at": r.created_at.isoformat(), "revoked": r.target_id in revoked})
+                    "created_at": r.created_at.isoformat(),
+                    "created_by": str(r.actor_user_id) if r.actor_user_id else None, "revoked": r.target_id in revoked})
     return out

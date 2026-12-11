@@ -42,3 +42,34 @@ async def test_api_token_role_is_capped(client: httpx.AsyncClient) -> None:
     assert resp.status_code == 200 and resp.json()["role"] == "engineer"  # the owner is admin
     assert (await client.post("/auth/api-tokens", json={"name": "a", "role": "admin"},
                               headers=session["headers"])).status_code == 422
+
+
+async def test_non_admins_see_and_revoke_only_their_own_tokens(client: httpx.AsyncClient) -> None:
+    import uuid as _uuid
+
+    from app.core.config import get_settings
+    from app.core.security import create_access_token
+    from app.db.models import User
+    from app.db.session import tenant_session
+
+    admin = await register(client)
+    oid = _uuid.UUID(admin["org"]["id"])
+    eng_id = _uuid.uuid4()
+    async with tenant_session(oid) as s:
+        s.add(User(id=eng_id, org_id=oid, email=f"eng-{eng_id.hex[:8]}@example.com", full_name="Eng", role="engineer"))
+    eng_token, _ = create_access_token(get_settings(), user_id=eng_id, org_id=oid, role="engineer")
+    eng = {"Authorization": f"Bearer {eng_token}"}
+
+    admin_tok = (await client.post("/auth/api-tokens", json={"name": "ci"}, headers=admin["headers"])).json()["id"]
+    eng_tok = (await client.post("/auth/api-tokens", json={"name": "mine"}, headers=eng)).json()["id"]
+
+    eng_ids = [t["id"] for t in (await client.get("/auth/api-tokens", headers=eng)).json()["items"]]
+    assert eng_ids == [eng_tok]
+    admin_ids = {t["id"] for t in (await client.get("/auth/api-tokens", headers=admin["headers"])).json()["items"]}
+    assert admin_ids == {admin_tok, eng_tok}
+
+    assert (await client.delete(f"/auth/api-tokens/{admin_tok}", headers=eng)).status_code == 404
+    assert (await client.delete(f"/auth/api-tokens/{eng_tok}", headers=eng)).status_code == 204
+    # Admins can revoke anyone's token.
+    eng_tok2 = (await client.post("/auth/api-tokens", json={"name": "two"}, headers=eng)).json()["id"]
+    assert (await client.delete(f"/auth/api-tokens/{eng_tok2}", headers=admin["headers"])).status_code == 204
