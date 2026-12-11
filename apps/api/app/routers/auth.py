@@ -215,6 +215,9 @@ async def demo_reset(ctx: Ctx = admin) -> dict[str, Any]:
 
 
 
+MAX_ACTIVE_API_TOKENS = 20
+
+
 class ApiTokenBody(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     days: int = Field(default=90, ge=1, le=365)
@@ -239,6 +242,17 @@ async def create_api_token(
     _require_session(request, settings)
     if ROLE_RANK.get(body.role, 0) > ROLE_RANK.get(ctx.role, 0):
         raise forbidden(f"You can't create a token above your own role ({ctx.role})")
+    from datetime import UTC, datetime
+
+    from app.services.api_tokens import list_tokens
+
+    async with ctx.tx() as s:
+        now_iso = datetime.now(UTC).isoformat()
+        active = [t for t in await list_tokens(s, ctx.org_id, ctx.user_id)
+                  if not t["revoked"] and str(t.get("expires_at") or "") > now_iso]
+    if len(active) >= MAX_ACTIVE_API_TOKENS:
+        raise ApiError(409, "too_many_tokens",
+                       f"You already have {MAX_ACTIVE_API_TOKENS} active API tokens; revoke one first")
     token, expires = create_access_token(
         settings, user_id=ctx.user_id, org_id=ctx.org_id, role=body.role, ttl=timedelta(days=body.days), kind="api"
     )

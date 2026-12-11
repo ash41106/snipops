@@ -227,3 +227,16 @@ async def test_snipops_comment_with_bad_until_is_rejected(client: httpx.AsyncCli
         assert await learned_team_rules(s, oid) == []
     detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
     assert detail["status"] == "pr_created"
+
+
+async def test_cost_gate_rejects_oversized_plans(client: httpx.AsyncClient) -> None:
+    from app.routers.costgate import MAX_BODY_BYTES
+
+    session = await register(client)
+    big = json.dumps({"plan": {"pad": "x" * (MAX_BODY_BYTES + 10)}}).encode()
+    resp = await client.post("/cost-gate", content=big,
+                             headers={**session["headers"], "Content-Type": "application/json"})
+    assert resp.status_code == 413 and resp.json()["detail"]["code"] == "payload_too_large"
+    bad = await client.post("/cost-gate", content=b"{not json", headers={**session["headers"],
+                                                                          "Content-Type": "application/json"})
+    assert bad.status_code == 422

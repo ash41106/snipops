@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from worker.costgate import Peer, render_comment, review_plan
 from worker.pricing.catalog import PricingCatalog
@@ -31,7 +32,20 @@ class CostGateBody(BaseModel):
 
 
 @router.post("/cost-gate")
-async def cost_gate(body: CostGateBody, ctx: Ctx = viewer) -> dict[str, Any]:
+async def cost_gate(request: Request, ctx: Ctx = viewer) -> dict[str, Any]:
+    # Size first (header, then the bytes actually read), like the webhook route: plans can be huge.
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise ApiError(413, "payload_too_large", "Terraform plan JSON is larger than 5 MiB")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_BODY_BYTES:
+            raise ApiError(413, "payload_too_large", "Terraform plan JSON is larger than 5 MiB")
+    try:
+        body = CostGateBody.model_validate_json(bytes(raw))
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False)) from None
     async with ctx.tx() as s:
         rows = (
             await s.execute(

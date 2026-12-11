@@ -73,3 +73,36 @@ async def test_non_admins_see_and_revoke_only_their_own_tokens(client: httpx.Asy
     # Admins can revoke anyone's token.
     eng_tok2 = (await client.post("/auth/api-tokens", json={"name": "two"}, headers=eng)).json()["id"]
     assert (await client.delete(f"/auth/api-tokens/{eng_tok2}", headers=admin["headers"])).status_code == 204
+
+
+async def test_active_token_cap_per_user(client: httpx.AsyncClient) -> None:
+    from app.routers.auth import MAX_ACTIVE_API_TOKENS
+
+    session = await register(client)
+    h = session["headers"]
+    ids = []
+    for i in range(MAX_ACTIVE_API_TOKENS):
+        resp = await client.post("/auth/api-tokens", json={"name": f"t{i}"}, headers=h)
+        assert resp.status_code == 200, resp.text
+        ids.append(resp.json()["id"])
+    over = await client.post("/auth/api-tokens", json={"name": "one too many"}, headers=h)
+    assert over.status_code == 409 and over.json()["detail"]["code"] == "too_many_tokens"
+    assert (await client.delete(f"/auth/api-tokens/{ids[0]}", headers=h)).status_code == 204
+    assert (await client.post("/auth/api-tokens", json={"name": "after revoke"}, headers=h)).status_code == 200
+
+
+async def test_demoted_user_loses_engineer_token_powers(client: httpx.AsyncClient) -> None:
+    import uuid as _uuid
+
+    from .conftest import set_role
+    from .test_rbac_tenancy import seed_finding
+
+    session = await register(client)
+    ids = await seed_finding(session["org"]["id"])
+    tok = (await client.post("/auth/api-tokens", json={"name": "agent", "role": "engineer"},
+                             headers=session["headers"])).json()["token"]
+    api = {"Authorization": f"Bearer {tok}"}
+    await set_role(_uuid.UUID(session["user"]["id"]), _uuid.UUID(session["org"]["id"]), "viewer")
+    resp = await client.post(f"/findings/{ids['finding_id']}/remediate", headers=api)
+    assert resp.status_code == 403, resp.text
+    assert (await client.get("/findings", headers=api)).status_code == 200  # still a viewer

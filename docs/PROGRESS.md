@@ -256,6 +256,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - Negotiator (round 4): an impossible or past `until` date is rejected with a reply in the PR (audit `intent_rule_rejected`, no rule saved); commands inside code blocks, inline code or `>` quotes are ignored.
   - Load replay (round 4): a smaller-RAM target with no memory metric is INCONCLUSIVE (not passed; PR section shows a warning, advisory added); NetworkIn/NetworkOut are converted with their own periods on a per-minute grid.
   - MCP (round 4): docstring recommends the long-lived API token (as the README does); list limit clamped to 1-100; API URL must be http(s). Also fixed a NameError in the replay network check left by the previous commit (test added).
+  - API (round 4): cost gate enforces the 5 MiB body limit (413, header and streamed bytes; bad JSON 422); at most 20 active API tokens per user (409); test that a demoted user's engineer token gets 403 on remediate.
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.
