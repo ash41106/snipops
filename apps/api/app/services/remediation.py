@@ -20,6 +20,7 @@ from app.services.common import (
     finding_query,
     get_or_create_policy,
     now_utc,
+    shared_patch_findings,
     to_discovered,
     to_evaluated,
 )
@@ -27,6 +28,28 @@ from app.services.jobs import JobFailure, JobTracker
 from app.services.notifications import notify_slack
 
 logger = logging.getLogger(__name__)
+
+
+COVERED_STATES = {"pr_created", "merged"}
+HELD_STATES = {"blocked_safety", "dismissed", "ignored_by_policy"}
+
+
+def shared_conflict(siblings: list[tuple[WasteFinding, CloudResource]]) -> tuple[str, str] | None:
+    """Why a patch shared with other findings cannot go ahead: ``(code, message)``, or None."""
+    covered = [r.name or r.resource_id for f, r in siblings if f.status in COVERED_STATES]
+    if covered:
+        return (
+            "covered_by_pr",
+            f"A pull request for {covered[0]} already makes this change: the same line sets every instance.",
+        )
+    held = [f"{r.name or r.resource_id} ({f.status})" for f, r in siblings if f.status in HELD_STATES]
+    if held:
+        return (
+            "shared_with_held",
+            "This change also applies to " + ", ".join(held) + ", which must not be changed. "
+            "Split the shared block in code first.",
+        )
+    return None
 
 
 def needs_override(finding: WasteFinding, manual_threshold: float) -> bool:
@@ -61,6 +84,9 @@ async def authorize_remediation(
     if finding.status in {"dismissed", "ignored_by_policy"}:
         raise conflict("not_remediable", f"Finding is {finding.status}; it cannot be remediated")
     resource: CloudResource = row[1]
+    blocked = shared_conflict(await shared_patch_findings(session, org_id, finding))
+    if blocked:
+        raise conflict(*blocked)
     policy = await get_or_create_policy(session, org_id)
     # Tags protected after the last scan apply immediately, without waiting for a rescan.
     if find_protected_tag(resource.tags or {}, policy.protected_tags or {}):
@@ -142,6 +168,15 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
         ).scalars().first()
         if existing is not None or finding.status not in {"open", "blocked_safety"}:
             raise JobFailure(f"finding is {finding.status}; no pull request was opened")
+        siblings = await shared_patch_findings(s, org_id, finding)
+        blocked = shared_conflict(siblings)
+        if blocked:
+            raise JobFailure(blocked[1])
+        sibling_ids = [f.id for f, _ in siblings]
+        shared = [
+            {"resource_id": r.resource_id, "name": r.name, "monthly_savings_usd": float(f.monthly_savings_usd)}
+            for f, r in siblings
+        ]
         git = (
             await s.execute(
                 select(GitConnection).where(GitConnection.org_id == org_id).order_by(GitConnection.created_at)
@@ -170,6 +205,7 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
             base_branch=base_branch,
             now=now_utc(),
             actor_email=email,
+            shared_with=shared,
         )
     except RemediationValidationError as exc:
         report = getattr(exc, "report", None)
@@ -210,9 +246,19 @@ async def run_remediation_job(org_id: uuid.UUID, tracker: JobTracker, payload: d
             await s.execute(select(WasteFinding).where(WasteFinding.id == finding_id, WasteFinding.org_id == org_id))
         ).scalar_one()
         db_finding.status = "pr_created"
+        # The same line sets every sibling instance: this one pull request covers them all.
+        for sib in (
+            await s.execute(
+                select(WasteFinding).where(
+                    WasteFinding.org_id == org_id, WasteFinding.id.in_(sibling_ids), WasteFinding.status == "open"
+                )
+            )
+        ).scalars():
+            sib.status = "pr_created"
         add_audit(
             s, org_id=org_id, actor_user_id=user_id, action="pr_created", target_id=str(pr.id),
-            metadata={**meta, "pr_number": result.pr_number, "repo": repo, "state": result.pr_state},
+            metadata={**meta, "pr_number": result.pr_number, "repo": repo, "state": result.pr_state,
+                      "also_covers": [x["resource_id"] for x in shared]},
         )
         pr_id = pr.id
     await tracker.update("saving", "completed")

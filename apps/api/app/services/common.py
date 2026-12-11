@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -134,3 +135,33 @@ def pr_query(org_id: uuid.UUID) -> Select[RemediationPR, WasteFinding, CloudReso
         .outerjoin(User, User.id == RemediationPR.created_by)
         .where(RemediationPR.org_id == org_id, WasteFinding.org_id == org_id)
     )
+
+
+def patch_signature(mapping: dict[str, Any] | None) -> str | None:
+    """Identity of the code change a finding needs: findings that share it edit the same lines.
+
+    Resources made by ``count`` / ``for_each`` (or by one module called in a loop) share a block, so a
+    patch to that block changes every instance: one pull request must cover them all.
+    """
+    if not mapping or mapping.get("mode") != "terraform" or not mapping.get("patch_plan"):
+        return None
+    ops = sorted(json.dumps(op, sort_keys=True, default=str) for op in mapping["patch_plan"])
+    return json.dumps([mapping.get("repo"), ops])
+
+
+async def shared_patch_findings(
+    session: AsyncSession, org_id: uuid.UUID, finding: WasteFinding
+) -> list[tuple[WasteFinding, CloudResource]]:
+    """Other findings of the organization whose patch is the same change as ``finding``'s."""
+    sig = patch_signature(finding.iac_mapping)
+    if sig is None:
+        return []
+    rows = (
+        await session.execute(
+            finding_query(org_id).where(
+                WasteFinding.id != finding.id,
+                WasteFinding.finding_type == finding.finding_type,
+            )
+        )
+    ).all()
+    return [(f, r) for f, r, _ in rows if patch_signature(f.iac_mapping) == sig]

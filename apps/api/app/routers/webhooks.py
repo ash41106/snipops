@@ -17,7 +17,7 @@ from app.core.errors import ApiError
 from app.db.models import RemediationPR, WasteFinding
 from app.db.session import tenant_session
 from app.db.system import find_pr_by_repo_number
-from app.services.common import add_audit, now_utc
+from app.services.common import add_audit, now_utc, shared_patch_findings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["webhooks"])
@@ -94,6 +94,12 @@ async def github_webhook(request: Request) -> JSONResponse:
             pr.merged_at = None
             finding.status = "pr_created"
         if new_state is not None:
+            # Findings that share this patch (count / for_each instances) follow the pull request that covers them.
+            follow = {"merged": ("pr_created", "merged"), "closed": ("pr_created", "open"),
+                      "open": ("open", "pr_created")}[new_state]
+            for sib, _ in await shared_patch_findings(s, org_id, finding):
+                if sib.status == follow[0]:
+                    sib.status = follow[1]
             add_audit(
                 s, org_id=org_id, actor_type="webhook", action=f"pr_{new_state}", target_id=str(pr_id),
                 metadata={"repo": repo, "pr_number": number, "delivery": delivery,

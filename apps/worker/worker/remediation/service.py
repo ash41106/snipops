@@ -11,6 +11,7 @@ import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from worker.domain import (
     DiscoveredResource,
@@ -138,6 +139,7 @@ async def remediate_finding(
     base_branch: str,
     now: datetime,
     actor_email: str | None = None,
+    shared_with: list[dict[str, Any]] | None = None,
 ) -> RemediationResult:
     _check_allowed(finding)
     workspace = sandbox_root() / uuid.uuid4().hex
@@ -176,7 +178,7 @@ async def remediate_finding(
         summary = await generate_summary(finding, resource)
         title, body = build_pr(
             finding, resource, unified_diff=patch.unified_diff, validation=validation,
-            rollback_script=rollback, branch=branch, summary=summary,
+            rollback_script=rollback, branch=branch, summary=summary, shared_with=shared_with,
         )
         pr = await vcs.create_pull_request(repo_full_name, branch, base_branch, title, body, str(repo_dir))
         state = "simulated_open" if pr.get("state") == "simulated_open" or pr.get("simulated") else "open"

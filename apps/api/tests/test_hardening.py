@@ -445,3 +445,88 @@ async def test_demo_capacity(client: httpx.AsyncClient, monkeypatch: pytest.Monk
     monkeypatch.setattr(get_settings(), "demo_max_active", await demo.active_demo_count())
     resp = await client.post("/auth/demo-session", json={})
     assert resp.status_code == 503 and resp.json()["detail"]["code"] == "demo_capacity"
+
+
+# --- shared patches (count / for_each instances) ----------------------------------------------
+
+
+def _signed_pr_event(action: str, number: int, merged: bool) -> tuple[bytes, dict[str, str]]:
+    payload = {"action": action, "number": number, "repository": {"full_name": "acme/infra"},
+               "pull_request": {"number": number, "merged": merged, "merged_at": "2026-12-11T10:00:00Z"}}
+    body = json.dumps(payload).encode()
+    sig = "sha256=" + hmac.new(b"test-webhook-secret", body, hashlib.sha256).hexdigest()
+    return body, {"X-Hub-Signature-256": sig, "X-GitHub-Event": "pull_request"}
+
+
+async def _status(org_id: uuid.UUID, finding_id: str) -> str:
+    async with tenant_session(org_id) as session:
+        return str((await session.execute(
+            select(WasteFinding.status).where(WasteFinding.id == uuid.UUID(finding_id))
+        )).scalar_one())
+
+
+async def test_shared_patch_gets_one_pull_request(client: httpx.AsyncClient, stuck_jobs: None) -> None:
+    """Two instances of one looped block need the same edit: one PR covers both, and they move together."""
+    s = await register(client)
+    org_id = s["org"]["id"]
+    oid = uuid.UUID(org_id)
+    a = await seed_finding(org_id, safety=0.97, with_pr=False)
+    b = await seed_finding(org_id, safety=0.97, with_pr=False)
+    await _update(org_id, WasteFinding, auto_pr_eligible=True, manual_pr_allowed=True)
+    await _update(org_id, CloudResource, environment="dev")
+    async with tenant_session(oid) as session:
+        session.add(GitConnection(org_id=oid, installation_id=1, repo_full_name="acme/infra"))
+    assert len(await open_auto_prs(oid)) == 1  # not one per instance
+
+    # Finding a got the PR: b is covered by it and cannot get a second one.
+    async with tenant_session(oid) as session:
+        session.add(RemediationPR(
+            org_id=oid, finding_id=uuid.UUID(a["finding_id"]), repo_full_name="acme/infra", pr_number=41,
+            pr_url="https://github.com/acme/infra/pull/41", branch_name="finops/x", title="t",
+            hcl_diff="d", rollback_script="#!/usr/bin/env bash\n", pr_state="open",
+        ))
+    await _update(org_id, WasteFinding, status="pr_created")
+    resp = await client.post(f"/findings/{b['finding_id']}/remediate", json={}, headers=s["headers"])
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "already_remediated"
+    async with tenant_session(oid) as session:
+        await session.execute(
+            update(WasteFinding).where(WasteFinding.id == uuid.UUID(b["finding_id"])).values(status="open")
+        )
+    resp = await client.post(f"/findings/{b['finding_id']}/remediate", json={}, headers=s["headers"])
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "covered_by_pr"
+
+    # Closing the PR reopens both; the next scan's auto-PR leaves both alone (one had a PR).
+    async with tenant_session(oid) as session:
+        await session.execute(
+            update(WasteFinding).where(WasteFinding.id == uuid.UUID(b["finding_id"])).values(status="pr_created")
+        )
+    body, headers = _signed_pr_event("closed", 41, merged=False)
+    assert (await client.post("/webhooks/github", content=body, headers=headers)).status_code == 200
+    assert await _status(oid, a["finding_id"]) == await _status(oid, b["finding_id"]) == "open"
+    assert await open_auto_prs(oid) == []
+
+    # Reopened, then merged: the sibling follows each time.
+    body, headers = _signed_pr_event("reopened", 41, merged=False)
+    await client.post("/webhooks/github", content=body, headers=headers)
+    assert await _status(oid, b["finding_id"]) == "pr_created"
+    body, headers = _signed_pr_event("closed", 41, merged=True)
+    await client.post("/webhooks/github", content=body, headers=headers)
+    assert await _status(oid, a["finding_id"]) == await _status(oid, b["finding_id"]) == "merged"
+
+
+async def test_shared_patch_respects_a_held_instance(client: httpx.AsyncClient, stuck_jobs: None) -> None:
+    s = await register(client)
+    org_id = s["org"]["id"]
+    oid = uuid.UUID(org_id)
+    a = await seed_finding(org_id, safety=0.97, with_pr=False)
+    b = await seed_finding(org_id, safety=0.97, with_pr=False)
+    await _update(org_id, WasteFinding, auto_pr_eligible=True, manual_pr_allowed=True)
+    await _update(org_id, CloudResource, environment="dev")
+    async with tenant_session(oid) as session:
+        session.add(GitConnection(org_id=oid, installation_id=1, repo_full_name="acme/infra"))
+        await session.execute(
+            update(WasteFinding).where(WasteFinding.id == uuid.UUID(b["finding_id"])).values(status="dismissed")
+        )
+    assert await open_auto_prs(oid) == []
+    resp = await client.post(f"/findings/{a['finding_id']}/remediate", json={}, headers=s["headers"])
+    assert resp.status_code == 409 and resp.json()["detail"]["code"] == "shared_with_held"

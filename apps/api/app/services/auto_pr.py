@@ -14,9 +14,9 @@ from worker.safety.policy import find_protected_tag
 from app.core.config import get_settings
 from app.db.models import CloudResource, GitConnection, RemediationPR, WasteFinding
 from app.db.session import tenant_session
-from app.services.common import add_audit, finding_query, get_or_create_policy, get_org
+from app.services.common import add_audit, finding_query, get_or_create_policy, get_org, patch_signature
 from app.services.jobs import JobBusy, remediation_lock, runner
-from app.services.remediation import needs_override
+from app.services.remediation import HELD_STATES, needs_override
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,19 @@ async def _candidates(org_id: uuid.UUID, limit: int) -> list[tuple[uuid.UUID, st
         had_pr = set(
             (await s.execute(select(RemediationPR.finding_id).where(RemediationPR.org_id == org_id))).scalars()
         )
+        everything = (await s.execute(finding_query(org_id))).all()
+        # The same goes for every finding sharing a patch with one that had a PR (count / for_each instances),
+        # and a shared patch is left alone when it would also change a finding someone held back.
+        taken: set[str] = set()
+        held: set[str] = set()
+        for f, _, _ in everything:
+            sig = patch_signature(f.iac_mapping)
+            if sig is None:
+                continue
+            if f.id in had_pr:
+                taken.add(sig)
+            if f.status in HELD_STATES:
+                held.add(sig)
         rows = (
             await s.execute(
                 finding_query(org_id)
@@ -43,8 +56,10 @@ async def _candidates(org_id: uuid.UUID, limit: int) -> list[tuple[uuid.UUID, st
         chosen: list[tuple[uuid.UUID, str]] = []
         for finding, resource, _ in rows:
             mapping = finding.iac_mapping or {}
+            sig = patch_signature(mapping)
             if (
                 finding.id in had_pr
+                or (sig is not None and (sig in taken or sig in held))
                 or not finding.manual_pr_allowed
                 or mapping.get("mode") != "terraform"
                 or not mapping.get("patch_plan")
@@ -56,6 +71,8 @@ async def _candidates(org_id: uuid.UUID, limit: int) -> list[tuple[uuid.UUID, st
             ):
                 continue
             chosen.append((finding.id, finding.finding_key))
+            if sig is not None:
+                taken.add(sig)  # one pull request per shared patch
             if len(chosen) >= limit:
                 break
     return chosen

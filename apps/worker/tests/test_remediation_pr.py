@@ -47,3 +47,27 @@ async def test_generate_summary_falls_back_without_llm() -> None:
     # Either the LLM module is absent/unconfigured (None) or it returns a validated, number-safe text.
     out = await generate_summary(make_finding(), make_resource())
     assert out is None or isinstance(out, str)
+
+
+def test_title_compares_like_with_like_and_keeps_cents() -> None:
+    """gp2 -> gp3 reads as such (not "20 -> gp3"), and $0.40 is not rounded to $0."""
+    f, r = make_finding(), make_resource()
+    c = f.candidate
+    action = c.recommended_action.model_copy(update={
+        "action": type(c.recommended_action.action)("modify_volume_type"),
+        "current": {"size_gib": 20, "volume_type": "gp2"},
+        "target": {"volume_type": "gp3"},
+    })
+    f = f.model_copy(update={"candidate": c.model_copy(update={"recommended_action": action, "monthly_savings_usd": 0.4})})
+    title, _ = build_pr(f, r, unified_diff="d", validation=_report(), rollback_script="s", branch="b")
+    assert title == "finops: modify volume type prod-checkout-api gp2 → gp3 (−$0.40/mo)"
+
+
+def test_shared_change_is_spelled_out() -> None:
+    f, r = make_finding(), make_resource()
+    shared = [{"resource_id": "vol-b", "name": "disk-b", "monthly_savings_usd": 70.0}]
+    title, body = build_pr(f, r, unified_diff="d", validation=_report(), rollback_script="s", branch="b",
+                           shared_with=shared)
+    assert "+1 more" in title and "(−$280/mo)" in title
+    assert "## Shared Change" in body and "shared by 2 resources" in body and "`vol-b` | disk-b" in body
+    assert "Combined savings: $280.00/mo" in body

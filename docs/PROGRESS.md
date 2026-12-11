@@ -149,6 +149,19 @@ Round 2 (committed, `a9709eb`):
 * Done 2026-12-10: PR `ash41106/snipops-trial#1` opened from the real finding (validated, rollback.sh attached).
 * Bugs seen on it: the PR title reads "snipops-trial-volume 20 → gp3 (−$0/mo)" (should say gp2 and $0.40), and
   "Predicted savings / mo" shows $0 (whole-dollar rounding again).
+* 2026-12-11 module test: `snipops-trial` gained `modules/disk` (count = 2) called from `disks.tf` with for_each
+  (alpha, beta): 4 gp2 volumes, applied from CloudShell together with the merged gp3 change to the main volume.
+  Scan mapped all 4 through Terraform state to the full address (e.g. `module.data_disks["alpha"].aws_ebs_volume.this[1]`,
+  Tier 1, confidence 1.0) and planned the patch in `modules/disk/main.tf`. The main volume, now gp3, raised no new
+  finding. Bug: auto-PR opened 4 separate PRs (#2-#5) that all change the same shared line; one PR (or a grouped
+  one) should cover findings with the same patch, and its blast radius should say the change hits every instance.
+* Fixed 2026-12-11: findings whose patch is the same edit (same repo and patch plan) now share one PR. Auto-PR opens
+  one per patch and never one for a sibling of a finding that had a PR; a manual request on a covered sibling gets
+  409 `covered_by_pr`, and one held back (dismissed, ignored, blocked) stops the shared PR (`shared_with_held`). The PR
+  body has a "Shared Change" table and combined savings; webhooks move siblings with the PR. PR titles now compare
+  the same attribute (gp2 → gp3, not "20 → gp3") and show cents under $10. PRs #2-#5 closed on GitHub and in SnipOps.
+* Slow network (about 24 kB/s) broke three image rebuilds; pip now waits 120 s with 10 retries. The running api and
+  worker images were patched by layering the changed files on the old images; rebuild properly when the network allows.
 * Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
   SnipOps logged `pr_merged` and the finding is now `merged`. Savings verification against Cost Explorer is still to
   check, and only means something once someone runs `terraform apply` (SnipOps never applies).

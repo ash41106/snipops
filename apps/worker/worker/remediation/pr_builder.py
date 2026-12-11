@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -55,16 +56,35 @@ def _stat_cells(s: SeriesStats | None, fmt: Callable[[float], str] = "{:.2f}".fo
     return [fmt(x) for x in (s.mean, s.p95, s.p99, s.p999, s.max)] + [f"{s.window_days:.0f}d"]
 
 
-def _title(finding: EvaluatedFinding, resource: DiscoveredResource) -> str:
+def _per_month(v: float) -> str:
+    """Whole dollars from $10 up; cents below, so $0.40 never reads as $0."""
+    return f"${v:,.0f}/mo" if v >= 10 else f"${v:,.2f}/mo"
+
+
+def _title(finding: EvaluatedFinding, resource: DiscoveredResource, shared: int = 0, savings: float | None = None) -> str:
     c = finding.candidate
     name = resource.name or resource.resource_id
+    if shared:
+        name += f" +{shared} more"
     a = c.recommended_action
-    cur = next(iter(a.current.values()), None)
-    tgt = next(iter(a.target.values()), None)
-    delta = f"({_MINUS}${c.monthly_savings_usd:,.0f}/mo)"
+    # Compare like with like: the first attribute the action changes, read on both sides.
+    key = next((k for k in a.target if k in a.current), None)
+    cur = a.current.get(key) if key else None
+    tgt = a.target.get(key) if key else None
+    delta = f"({_MINUS}{_per_month(c.monthly_savings_usd if savings is None else savings)})"
     if cur is not None and tgt is not None:
         return f"finops: {a.action.value.replace('_', ' ')} {name} {cur} {_ARROW} {tgt} {delta}"
     return f"finops: {a.summary} on {name} {delta}"
+
+
+def _shared_section(resource: DiscoveredResource, shared: list[dict[str, Any]], total: float) -> str:
+    rows = [f"| `{resource.resource_id}` | {resource.name or ''} |"]
+    rows += [f"| `{x['resource_id']}` | {x.get('name') or ''} |" for x in shared]
+    return (
+        f"This line is shared by {len(shared) + 1} resources (a `count` / `for_each` loop or a module called "
+        f"in a loop), so this change applies to all of them. Combined savings: {_money(total)}/mo.\n\n"
+        "| Resource | Name |\n|---|---|\n" + "\n".join(rows) + "\n"
+    )
 
 
 def _badge(label: str, status: str) -> str:
@@ -162,11 +182,14 @@ def build_pr(
     rollback_script: str,
     branch: str,
     summary: str | None = None,
+    shared_with: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str]:
     """Return ``(title, body_markdown)``."""
     c = finding.candidate
     a = c.recommended_action
-    title = _title(finding, resource)
+    shared = shared_with or []
+    total = c.monthly_savings_usd + sum(float(x.get("monthly_savings_usd") or 0) for x in shared)
+    title = _title(finding, resource, len(shared), total if shared else None)
     summary_text = summary or (
         f"{a.summary}. {a.rationale}".strip()
     )
@@ -179,6 +202,7 @@ def build_pr(
         f"{_money(c.monthly_savings_usd)} | {_money(annual)} |\n",
         f"**Resource:** `{resource.resource_id}` ({resource.resource_type.value}, {resource.region}, "
         f"env: {resource.environment.value}) &middot; **Branch:** `{branch}`\n",
+        *([f"## Shared Change\n\n{_shared_section(resource, shared, total)}"] if shared else []),
         f"## Telemetry Proof\n\n{_telemetry_section(finding)}\n",
         f"## Safety & Blast-Radius Verification\n\n{_safety_section(finding)}\n",
         f"## Validation Status\n\n{_validation_section(validation)}\n",
