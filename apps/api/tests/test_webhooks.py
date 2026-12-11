@@ -91,11 +91,12 @@ async def test_snipops_keep_comment_learns_a_rule(client: httpx.AsyncClient) -> 
         finding = (await s.execute(select(WasteFinding).where(WasteFinding.org_id == oid))).scalar_one()
         finding.status = "pr_created"
 
-    def comment(text: str, sender_type: str = "User") -> dict[str, object]:
+    def comment(text: str, sender_type: str = "User", association: str = "MEMBER",
+                cid: int | None = None) -> dict[str, object]:
         return {
             "action": "created",
             "issue": {"number": number, "pull_request": {"url": "x"}},
-            "comment": {"body": text},
+            "comment": {"body": text, "author_association": association, "id": cid or uuid.uuid4().int % 10**9},
             "repository": {"full_name": repo},
             "sender": {"login": "priya", "type": sender_type},
         }
@@ -139,3 +140,49 @@ async def test_cost_gate_endpoint(client: httpx.AsyncClient) -> None:
     assert out["suggestions"][0]["suggested"] == "gp3" and out["monthly_savings_usd"] > 0
     assert out["comment_markdown"].startswith("<!-- snipops-cost-gate -->")
     assert (await client.post("/cost-gate", json={"plan": plan})).status_code == 401
+
+
+async def test_snipops_comment_trust_dedupe_and_status_guard(client: httpx.AsyncClient) -> None:
+    from app.db.models import AuditLog
+    from app.services.scans import learned_team_rules
+
+    session = await register(client)
+    oid = uuid.UUID(session["org"]["id"])
+    ids = await seed_finding(session["org"]["id"])
+    repo = f"acme-{uuid.uuid4().hex[:6]}/infra"
+    async with tenant_session(oid) as s:
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.org_id == oid))).scalar_one()
+        pr.repo_full_name = repo
+        number = pr.pr_number
+        finding = (await s.execute(select(WasteFinding).where(WasteFinding.org_id == oid))).scalar_one()
+        finding.status = "merged"
+
+    def comment(association: str, cid: int) -> dict[str, object]:
+        return {"action": "created", "issue": {"number": number, "pull_request": {"url": "x"}},
+                "comment": {"body": "/snipops keep needed for audit", "author_association": association, "id": cid},
+                "repository": {"full_name": repo}, "sender": {"login": "mallory", "type": "User"}}
+
+    # A drive-by commenter (NONE / CONTRIBUTOR) cannot teach rules.
+    for assoc in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"):
+        body, headers = _signed(comment(assoc, 1), "issue_comment")
+        resp = await client.post("/webhooks/github", content=body, headers=headers)
+        assert resp.json()["status"] == "ignored"
+    async with tenant_session(oid) as s:
+        assert await learned_team_rules(s, oid) == []
+        skips = (await s.execute(select(AuditLog).where(AuditLog.org_id == oid,
+                                                         AuditLog.action == "intent_rule_skipped"))).scalars().all()
+        assert len(skips) == 3
+
+    # A trusted collaborator learns a rule, but a merged finding is never rewritten to dismissed.
+    body, headers = _signed(comment("COLLABORATOR", 42), "issue_comment")
+    resp = await client.post("/webhooks/github", content=body, headers=headers)
+    assert resp.json()["status"] == "processed"
+    detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
+    assert detail["status"] == "merged"
+
+    # Redelivery (same delivery id) and a re-sent comment id do not add duplicate rules.
+    assert (await client.post("/webhooks/github", content=body, headers=headers)).json()["status"] == "ignored"
+    body2, headers2 = _signed(comment("OWNER", 42), "issue_comment")
+    assert (await client.post("/webhooks/github", content=body2, headers=headers2)).json()["status"] == "ignored"
+    async with tenant_session(oid) as s:
+        assert len(await learned_team_rules(s, oid)) == 1

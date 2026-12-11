@@ -14,7 +14,7 @@ from worker.providers.github_live import verify_webhook_signature
 
 from app.core.config import get_settings
 from app.core.errors import ApiError
-from app.db.models import CloudResource, GitConnection, RemediationPR, WasteFinding
+from app.db.models import AuditLog, CloudResource, GitConnection, RemediationPR, WasteFinding
 from app.db.session import tenant_session
 from app.db.system import find_pr_by_repo_number
 from app.services.common import add_audit, now_utc, shared_patch_findings
@@ -113,6 +113,11 @@ async def github_webhook(request: Request) -> JSONResponse:
     return JSONResponse({"status": "processed" if new_state else "ignored", "pr_id": str(pr_id), "pr_state": new_state})
 
 
+_TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+# Only findings that are still in flight may be stood down; merged/closed history is never rewritten.
+_DISMISSABLE = frozenset({"open", "pr_created", "blocked_safety"})
+
+
 async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
     """``/snipops keep|ignore <reason> [until YYYY-MM-DD]`` on a SnipOps PR: learn the rule, stand down,
     and answer in the thread with a counter-proposal."""
@@ -138,7 +143,30 @@ async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
         return JSONResponse({"status": "ignored", "reason": "not a SnipOps pull request"}, status_code=202)
     pr_id, org_id = ref
     author = sender.get("login")
+    association = str(comment.get("author_association") or "").upper()
+    comment_id = comment.get("id")
+    if association not in _TRUSTED_ASSOCIATIONS:
+        async with tenant_session(org_id) as s:
+            add_audit(
+                s, org_id=org_id, actor_type="webhook", action="intent_rule_skipped", target_id=str(pr_id),
+                metadata={"reason": "untrusted_author", "author": author, "author_association": association,
+                          "repo": repo, "pr_number": number, "delivery": delivery},
+            )
+        return JSONResponse({"status": "ignored", "reason": "commenter is not a repository owner, member or collaborator"},
+                            status_code=202)
     async with tenant_session(org_id) as s:
+        seen = (
+            await s.execute(
+                select(AuditLog.meta).where(AuditLog.org_id == org_id, AuditLog.action == "intent_rule_added")
+            )
+        ).scalars().all()
+        for meta in seen:
+            if not isinstance(meta, dict):
+                continue
+            if (delivery and meta.get("delivery") == delivery) or (
+                comment_id is not None and meta.get("comment_id") == comment_id
+            ):
+                return JSONResponse({"status": "ignored", "reason": "duplicate delivery"}, status_code=202)
         pr = (
             await s.execute(select(RemediationPR).where(RemediationPR.id == pr_id, RemediationPR.org_id == org_id))
         ).scalar_one()
@@ -155,11 +183,13 @@ async def _issue_comment(body: bytes, delivery: str | None) -> JSONResponse:
             command, resource_id=resource.resource_id, tf_address=mapping.get("tf_address"),
             name=resource.name, author=author, source=f"{repo}#{number}",
         )
-        finding.status = "dismissed"
-        finding.dismissed_reason = f"Team rule ({command['verb']}): {command['reason']}"
+        if finding.status in _DISMISSABLE:
+            finding.status = "dismissed"
+            finding.dismissed_reason = f"Team rule ({command['verb']}): {command['reason']}"
         add_audit(
             s, org_id=org_id, actor_type="webhook", action="intent_rule_added", target_id=str(finding.id),
-            metadata={"rule": rule, "repo": repo, "pr_number": number, "delivery": delivery},
+            metadata={"rule": rule, "repo": repo, "pr_number": number, "delivery": delivery,
+                      "comment_id": comment_id},
         )
         reply = counter_proposal(
             {"recommended_action": finding.recommended_action, "resource_type": resource.resource_type,
