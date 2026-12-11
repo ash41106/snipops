@@ -159,3 +159,21 @@ def test_log_storage_price_is_per_region_with_fallback():
                     "tags": {"Compliance": "hipaa"}}, "sa-east-1", "123456789012")
     assert g.specs["usd_per_gb_month"] == log_storage_price("sa-east-1") and g.tags == {"Compliance": "hipaa"}
     assert asyncio.run(detect(_ctx([g]))) == []
+
+
+def test_keep_tag_words_need_whole_words_and_a_purpose_key():
+    def tagged(name, tags):
+        return _group(name, stored_gb=100, age_days=300).model_copy(update={"tags": tags})
+
+    loose = [
+        tagged("/app/h", {"service": "housekeeping-jobs"}),
+        tagged("/app/i", {"team": "legal-tech"}),
+        tagged("/app/j", {"app": "bookkeeping"}),
+        tagged("/app/k", {"owner": "security-platform"}),
+        tagged("/app/l", {"compliance": "false"}),
+        tagged("/app/m", {"retention": "no"}),
+        tagged("/app/n", {"purpose": "housekeeping"}),
+    ]
+    assert len(asyncio.run(detect(_ctx(loose)))) == len(loose)
+    kept = [tagged("/app/o", {"classification": "PCI"}), tagged("/app/p", {"purpose": "legal-hold archive"})]
+    assert asyncio.run(detect(_ctx(kept))) == []

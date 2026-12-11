@@ -40,8 +40,12 @@ LONG_LIVED = re.compile(r"audit|cloudtrail|compliance|security|forensic", re.IGN
 # whose value mentions audit, compliance etc.
 KEEP_TAG_KEYS = re.compile(r"^(retention|retain|retention[-_ ]?(policy|days|period)|keep|do[-_ ]?not[-_ ]?delete|"
                            r"legal[-_ ]?hold|compliance|data[-_ ]?retention)$", re.IGNORECASE)
-KEEP_TAG_VALUES = re.compile(r"audit|cloudtrail|compliance|security|forensic|legal|regulat|sox|pci|hipaa|gdpr|"
-                             r"retain|keep|do[-_ ]?not[-_ ]?delete", re.IGNORECASE)
+# Only tags whose key says what the data is for are read for these words (whole words, so
+# "housekeeping", "legal-tech" or "security-platform" never match).
+PURPOSE_TAG_KEYS = re.compile(r"^(purpose|classification|data[-_ ]?classification|policy|regime|framework)$",
+                              re.IGNORECASE)
+KEEP_TAG_VALUES = re.compile(r"(?<![a-z0-9])(audit|cloudtrail|compliance|forensics?|legal[-_ ]?hold|regulatory|sox|"
+                             r"pci|hipaa|gdpr|retain|do[-_ ]?not[-_ ]?delete)(?![a-z0-9])", re.IGNORECASE)
 _FALSEY = {"", "false", "no", "0", "none", "off"}
 # CloudWatch Logs stored-data price (USD per GB-month, standard class) by region; the saving comes from
 # no longer storing old events. Unknown regions use the fallback.
@@ -66,9 +70,11 @@ def _kept_on_purpose(res: DiscoveredResource) -> bool:
         return True
     for key, value in (res.tags or {}).items():
         v = str(value or "").strip()
-        if KEEP_TAG_KEYS.match(str(key).strip()) and v.lower() not in _FALSEY:
+        if v.lower() in _FALSEY:
+            continue  # compliance=false, keep=no ... do not protect anything
+        if KEEP_TAG_KEYS.match(str(key).strip()):
             return True
-        if LONG_LIVED.search(str(key)) or KEEP_TAG_VALUES.search(v):
+        if PURPOSE_TAG_KEYS.match(str(key).strip()) and KEEP_TAG_VALUES.search(v):
             return True
     return False
 NAT_ENDPOINT_MIN_GB_30D = 10.0
