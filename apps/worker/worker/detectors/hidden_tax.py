@@ -142,7 +142,7 @@ def _nat_bytes_30d(ctx: DetectionContext, res: DiscoveredResource) -> float | No
     series = ctx.series.get(res.resource_id, {})
     total, seen = 0.0, False
     for metric in ("BytesOutToDestination", "BytesInFromSource"):
-        ts, vals = trailing_values(series.get(metric), 30.0, ctx.now)
+        _ts, vals = trailing_values(series.get(metric), 30.0, ctx.now)
         if vals.size:
             seen = True
             total += float(np.sum(np.abs(vals)))

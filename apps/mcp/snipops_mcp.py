@@ -8,7 +8,8 @@ newline-delimited JSON-RPC 2.0, which this file speaks directly.
 Configuration (environment variables):
 
 * ``SNIPOPS_API_URL``   API base, default ``http://localhost:8000``
-* ``SNIPOPS_TOKEN``     a bearer token (``access_token`` from ``POST /api/v1/auth/login``), or
+* ``SNIPOPS_TOKEN``     recommended: a long-lived API token from Settings > Organization > API tokens
+                        (role viewer, or engineer if the agent may open PRs; revoke it there), or
 * ``SNIPOPS_EMAIL`` + ``SNIPOPS_PASSWORD`` to log in on first use, or
 * ``SNIPOPS_DEMO=1``    open a demo workspace (no AWS, no account needed)
 
@@ -45,13 +46,15 @@ class ApiError(RuntimeError):
 class SnipOpsClient:
     def __init__(self, base_url: str | None = None, token: str | None = None) -> None:
         self.base = (base_url or os.environ.get("SNIPOPS_API_URL") or "http://localhost:8000").rstrip("/")
+        if urllib.parse.urlsplit(self.base).scheme not in ("http", "https"):
+            raise ApiError(f"SNIPOPS_API_URL must be an http(s) URL, got {self.base!r}")
         self.token = token or os.environ.get("SNIPOPS_TOKEN") or None
 
     # ------------------------------------------------------------------ http
     def _request(self, method: str, path: str, body: dict[str, Any] | None = None, *, auth: bool = True) -> Any:
         url = f"{self.base}{API_PREFIX}{path}"
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method)
+        req = urllib.request.Request(url, data=data, method=method)  # noqa: S310 (scheme checked in __init__)
         req.add_header("Accept", "application/json")
         if data is not None:
             req.add_header("Content-Type", "application/json")
@@ -107,13 +110,22 @@ def _line(f: dict[str, Any]) -> str:
     )
 
 
+def _limit(value: Any, default: int = 20) -> int:
+    """1-100, whatever the agent sends (bad values use the default)."""
+    try:
+        n = int(float(value)) if value not in (None, "") else default
+    except (TypeError, ValueError, OverflowError):
+        n = default
+    return max(1, min(100, n))
+
+
 def list_findings(c: SnipOpsClient, args: dict[str, Any]) -> str:
     out = c.get(
         "/findings",
         status=args.get("status") or "open",
         finding_type=args.get("finding_type"),
         min_savings=args.get("min_savings"),
-        limit=int(args.get("limit") or 20),
+        limit=_limit(args.get("limit")),
     )
     items = out.get("items", [])
     if not items:

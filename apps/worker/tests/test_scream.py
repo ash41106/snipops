@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from worker.domain import (
     ActionKind,
     CandidateFinding,
@@ -13,10 +14,9 @@ from worker.domain import (
     SafetyEvaluation,
     WorkloadClass,
 )
-import pytest
 from worker.remediation import patch_runner
-from worker.remediation.binaries import resolve_binary
 from worker.remediation import scream as st
+from worker.remediation.binaries import resolve_binary
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 MAIN = 'resource "aws_instance" "legacy_report" {\n  ami           = "ami-1"\n  instance_type = "m5.large"\n}\n'

@@ -104,7 +104,7 @@ def test_numeric_string_retention_and_markdown_escaping():
     out[0].address = 'aws_x.y["a|b`c"]'
     out[0].reason = "line1\nline2 | `x`"
     md = render_comment(out)
-    row = [ln for ln in md.splitlines() if ln.startswith("| `aws_x")][0]
+    row = next(ln for ln in md.splitlines() if ln.startswith("| `aws_x"))
     assert row.count(" | ") == 5  # still 6 columns
     assert "\\|" in row and "line1 line2" in row and "\\`x\\`" in row
 

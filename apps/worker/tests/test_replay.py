@@ -111,3 +111,15 @@ def test_network_uses_each_series_own_period():
     assert r is not None
     assert abs(r["network"]["peak_gbps"] - 0.6) < 1e-6  # not 0.5 + 0.1*5 (wrong period) nor 0.5/5
     assert r["network"]["minutes_over_baseline"] == 0
+
+
+def test_network_over_baseline_fails():
+    gb = 1e9 / 8
+    def net(name, v, period):
+        return MetricSeries(metric=name, namespace="AWS/EC2", unit="bytes", period_seconds=period,
+                            timestamps=[T0], values=[v])
+    series = {"CPUUtilization": net("CPUUtilization", 5.0, 300), "mem_used_percent": net("mem_used_percent", 5.0, 300),
+              "NetworkIn": net("NetworkIn", 2.0 * gb * 300, 300)}
+    r = replay_rightsize(series, current_type="m6i.2xlarge", target_type="m6i.large", current_spec=BIG,
+                         target_spec=SMALL)
+    assert r is not None and not r["passed"] and r["network"]["minutes_over_baseline"] == 5

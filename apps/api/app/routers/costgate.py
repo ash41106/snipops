@@ -14,8 +14,8 @@ from sqlalchemy import select
 from worker.costgate import Peer, render_comment, review_plan
 from worker.pricing.catalog import PricingCatalog
 
-from app.db.models import CloudResource
 from app.core.errors import ApiError
+from app.db.models import CloudResource
 from app.deps import Ctx, viewer
 from app.services.common import add_audit
 

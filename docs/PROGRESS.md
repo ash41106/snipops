@@ -255,6 +255,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - Scream test (round 2): `supported` reflects start-time checks only; if a check trips while a test is running the card keeps its stage and shows `guard_warning` (delete blocked, revert or close the stop PR).
   - Negotiator (round 4): an impossible or past `until` date is rejected with a reply in the PR (audit `intent_rule_rejected`, no rule saved); commands inside code blocks, inline code or `>` quotes are ignored.
   - Load replay (round 4): a smaller-RAM target with no memory metric is INCONCLUSIVE (not passed; PR section shows a warning, advisory added); NetworkIn/NetworkOut are converted with their own periods on a per-minute grid.
+  - MCP (round 4): docstring recommends the long-lived API token (as the README does); list limit clamped to 1-100; API URL must be http(s). Also fixed a NameError in the replay network check left by the previous commit (test added).
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.

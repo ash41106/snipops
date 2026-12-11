@@ -153,7 +153,7 @@ def replay_rightsize(
         checks.append(
             {
                 "name": "network",
-                "passed": over == 0,
+                "passed": over_min == 0,
                 "detail": f"peak {peak_gbps:.3f} Gbps vs {tgt_net:g} Gbps baseline; {over_min} min above",
             }
         )

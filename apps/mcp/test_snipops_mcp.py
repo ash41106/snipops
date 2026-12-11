@@ -121,7 +121,7 @@ def test_bad_input_never_kills_the_server():
         assert r["error"]["code"] == -32602
     # any exception inside a tool is an isError result
     out = _call("snipops_list_findings", {"limit": "lots"})
-    assert out["isError"]
+    assert not out["isError"]  # a bad limit falls back to the default
 
     class Boom(FakeClient):
         def get(self, path, **params):
@@ -162,3 +162,17 @@ def test_path_matching_uses_whole_segments():
     assert not m.path_matches("modules/x/main.tf", "modules/xx/main.tf")
     assert not m.path_matches("a/xmain.tf", "main.tf")
     assert m.path_matches("envs/prod/compute.tf", "./envs/prod/compute.tf")
+
+
+def test_limit_is_clamped_and_docstring_recommends_api_token():
+    for given, want in ((0, 1), (-5, 1), (500, 100), ("7", 7), ("abc", 20), (None, 20), (2.9, 2), (float("inf"), 20)):
+        c = FakeClient()
+        _call("snipops_list_findings", {"limit": given}, c)
+        assert c.calls[-1][2]["limit"] == want, given
+    assert "long-lived API token" in m.__doc__
+    try:
+        m.SnipOpsClient(base_url="file:///etc/passwd")
+    except m.ApiError:
+        pass
+    else:
+        raise AssertionError("non-http URL accepted")
