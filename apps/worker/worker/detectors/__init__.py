@@ -59,7 +59,7 @@ Detector = Callable[[DetectionContext], Awaitable[list[CandidateFinding]]]
 
 
 def _detectors() -> list[tuple[str, Detector]]:
-    from worker.detectors import ebs, ec2, eip_snapshots, nat, rds
+    from worker.detectors import ebs, ec2, eip_snapshots, hidden_tax, nat, rds
 
     return [
         ("ebs", ebs.detect),
@@ -67,6 +67,7 @@ def _detectors() -> list[tuple[str, Detector]]:
         ("rds", rds.detect),
         ("nat", nat.detect),
         ("eip_snapshots", eip_snapshots.detect),
+        ("hidden_tax", hidden_tax.detect),
     ]
 
 

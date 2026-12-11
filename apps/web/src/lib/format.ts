@@ -45,6 +45,7 @@ export const RESOURCE_LABEL: Record<ResourceType, string> = {
   nat_gateway: "NAT Gateway",
   eip: "Elastic IP",
   ebs_snapshot: "EBS Snapshot",
+  log_group: "Log Group",
 };
 
 export const FINDING_LABEL: Record<FindingType, string> = {
@@ -58,6 +59,8 @@ export const FINDING_LABEL: Record<FindingType, string> = {
   idle_nat: "Idle NAT gateway",
   unassociated_eip: "Unassociated Elastic IP",
   stale_snapshot: "Stale EBS snapshot",
+  log_no_retention: "Logs kept forever",
+  nat_gateway_endpoint: "NAT traffic without gateway endpoint",
 };
 
 export const ENV_LABEL: Record<Environment, string> = { prod: "prod", staging: "staging", dev: "dev", unknown: "unknown" };

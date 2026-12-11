@@ -106,6 +106,8 @@ data "aws_iam_policy_document" "readonly" {
       "ec2:DescribeVolumes",
       "ec2:DescribeInstances",
       "ec2:DescribeNatGateways",
+      "ec2:DescribeVpcEndpoints",
+      "logs:DescribeLogGroups",
       "ec2:DescribeAddresses",
       "ec2:DescribeSnapshots",
       "ec2:DescribeImages",

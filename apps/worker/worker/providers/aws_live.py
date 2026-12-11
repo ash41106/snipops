@@ -347,6 +347,14 @@ class AwsLiveProvider(ICloudProvider):
         self._remember(region, (n.get("NatGatewayId") for n in nats))
         return nats
 
+    async def list_log_groups(self, region: str) -> list[dict[str, Any]]:
+        groups = await self._paginate("logs", region, "describe_log_groups", "logGroups")
+        self._remember(region, (g.get("logGroupName") for g in groups))
+        return groups
+
+    async def list_vpc_endpoints(self, region: str) -> list[dict[str, Any]] | None:
+        return await self._paginate("ec2", region, "describe_vpc_endpoints", "VpcEndpoints")
+
     async def list_elastic_ips(self, region: str) -> list[dict[str, Any]]:
         # DescribeAddresses is not paginated: it always returns every address in the region.
         resp = await self._call("ec2", region, "describe_addresses")

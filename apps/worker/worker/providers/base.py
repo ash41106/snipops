@@ -54,6 +54,14 @@ class ICloudProvider(ABC):
     @abstractmethod
     async def list_ebs_snapshots(self, region: str) -> list[dict[str, Any]]: ...
 
+    async def list_log_groups(self, region: str) -> list[dict[str, Any]]:
+        """CloudWatch Logs log groups (``DescribeLogGroups`` shape). Optional; default none."""
+        return []
+
+    async def list_vpc_endpoints(self, region: str) -> list[dict[str, Any]] | None:
+        """VPC endpoints (``DescribeVpcEndpoints`` shape); ``None`` when the provider cannot tell."""
+        return None
+
     @abstractmethod
     async def get_metric_timeseries(
         self,

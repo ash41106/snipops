@@ -44,6 +44,7 @@ class ResourceType(StrEnum):
     NAT_GATEWAY = "nat_gateway"
     EIP = "eip"
     EBS_SNAPSHOT = "ebs_snapshot"
+    LOG_GROUP = "log_group"  # CloudWatch Logs log group
 
 
 class Environment(StrEnum):
@@ -64,6 +65,8 @@ class FindingType(StrEnum):
     IDLE_NAT = "idle_nat"
     UNASSOCIATED_EIP = "unassociated_eip"
     STALE_SNAPSHOT = "stale_snapshot"
+    LOG_NO_RETENTION = "log_no_retention"  # log group kept forever
+    NAT_GATEWAY_ENDPOINT = "nat_gateway_endpoint"  # advisory: S3/DynamoDB traffic through a NAT
 
 
 class WorkloadClass(StrEnum):
@@ -81,6 +84,7 @@ class ActionKind(StrEnum):
     SCALE_TO_ZERO = "scale_to_zero"  # ASG desired_capacity = 0 / count = 0
     SNAPSHOT_AND_STOP_RUNBOOK = "snapshot_and_stop_runbook"  # RDS idle: manual runbook only
     BATCH_CLEANUP_RUNBOOK = "batch_cleanup_runbook"  # stale snapshots
+    SET_RETENTION = "set_retention"  # CloudWatch Logs retention_in_days
     ADVISORY = "advisory"  # BURSTY_CRON: Lambda / Fargate Spot / scheduled scaling
 
 

@@ -26,6 +26,7 @@ CATEGORY = {
     "nat_gateway": "NAT",
     "eip": "EIP",
     "ebs_snapshot": "Snapshots",
+    "log_group": "Logs",
 }
 STATUSES = ["open", "pr_created", "merged", "dismissed", "blocked_safety", "ignored_by_policy"]
 LIVE_STATUSES = {"open", "blocked_safety", "pr_created"}

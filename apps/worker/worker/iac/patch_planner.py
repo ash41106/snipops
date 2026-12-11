@@ -78,7 +78,8 @@ class PatchPlanner:
         ft = finding.finding_type
         act = finding.recommended_action
         if not act.automatable or ft in (
-            FindingType.IDLE_RDS, FindingType.STALE_SNAPSHOT, FindingType.BURSTY_EC2_ADVISORY
+            FindingType.IDLE_RDS, FindingType.STALE_SNAPSHOT, FindingType.BURSTY_EC2_ADVISORY,
+            FindingType.NAT_GATEWAY_ENDPOINT,
         ):
             return PlanResult(reasoning=f"{ft.value} is advisory/runbook-only; no code change is generated.")
         if ft is FindingType.RIGHTSIZE_EC2:
@@ -99,6 +100,13 @@ class PatchPlanner:
             return self._nat(loc)
         if ft is FindingType.UNASSOCIATED_EIP:
             return self._remove_simple(loc, "aws_eip")
+        if ft is FindingType.LOG_NO_RETENTION:
+            target = act.target.get("retention_in_days")
+            if target is None:
+                return PlanResult(ok=False, reasoning="The finding has no target retention.")
+            out = self._set_at(loc.block, "retention_in_days", [],
+                               _Ctx(new=target, chain=loc.chain, key=loc.instance_key, expect=None, add_ok=True))
+            return self._finish(out, target)
         return PlanResult(reasoning=f"No patch strategy for {ft.value}.")
 
     def plan_asg(self, block: TfBlock) -> PlanResult:

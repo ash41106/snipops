@@ -190,6 +190,17 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   `evidence.owner`: owner/team tag, then the last matching CODEOWNERS rule for the mapped file, then the most
   frequent recent committer to that file, then the CloudTrail creator. Advisory only (score unchanged); PRs get a
   "Suggested Owner" section. Tests: `apps/worker/tests/test_owner.py`.
+* Done: **#12 Hidden-tax eliminator** (`apps/worker/worker/detectors/hidden_tax.py`).
+  - `log_no_retention`: new resource type `log_group` (discovery via `logs:DescribeLogGroups`); a group with no
+    retention, older than 30 days and not audit/CloudTrail/compliance/security gets a PR adding
+    `retention_in_days = 30` (patch planner `add_attribute`; rollback runs `aws logs delete-retention-policy`).
+    Savings = share of stored data older than 30 days (steady ingestion assumed) x $0.03/GB-month.
+  - `nat_gateway_endpoint`: advisory (never a PR) when a NAT processed >= 10 GB in 30 days and its VPC has no S3 /
+    DynamoDB gateway endpoint (`ec2:DescribeVpcEndpoints`); savings shown as an upper bound plus a ready
+    `aws_vpc_endpoint` snippet. Says nothing when endpoints cannot be listed.
+  - IAM: both permissions added to `infra/customer-iam-template.yaml` and `infra/customer-iam-module.tf`. The live
+    trial role does not have them yet: the scan logs a warning and carries on (update the stack after the tests).
+  - Demo data has no log groups yet, so the demo figures (42 resources, 34 findings) are unchanged.
 
 ## 5. Open decisions for the owner
 

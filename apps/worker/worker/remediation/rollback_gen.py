@@ -169,6 +169,14 @@ def generate_rollback_script(
             "",
         ]
         lines += _git_revert(2)
+    elif action.action == ActionKind.SET_RETENTION:
+        lines += [
+            "# NOTE: log events CloudWatch already deleted under the new retention cannot be restored.",
+            "# 1. Stop further expiry right away (the group keeps events forever again).",
+            'aws logs delete-retention-policy --region "$REGION" --log-group-name "$RESOURCE_ID"',
+            "",
+        ]
+        lines += _git_revert(2)
     else:
         lines += _git_revert(1)
 

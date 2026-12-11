@@ -366,6 +366,41 @@ def _snapshot(
 # --------------------------------------------------------------------------------------
 
 
+# CloudWatch Logs storage, USD per GB-month (Standard class; Infrequent Access is half). The public
+# price is $0.03 in most regions; it is an estimate, the scan never bills from it.
+LOGS_STORAGE_USD_PER_GB = 0.03
+LOGS_IA_FACTOR = 0.5
+
+
+def _log_group(raw: dict[str, Any], region: str, account: str) -> DiscoveredResource | None:
+    name = raw.get("logGroupName")
+    if not name:
+        return None
+    stored = float(raw.get("storedBytes") or 0)
+    klass = str(raw.get("logGroupClass") or "STANDARD")
+    rate = LOGS_STORAGE_USD_PER_GB * (LOGS_IA_FACTOR if klass == "INFREQUENT_ACCESS" else 1.0)
+    created_ms = raw.get("creationTime")
+    created = datetime.fromtimestamp(created_ms / 1000, tz=UTC) if isinstance(created_ms, int | float) else None
+    arn = str(raw.get("arn") or f"arn:aws:logs:{region}:{account}:log-group:{name}").removesuffix(":*")
+    return DiscoveredResource(
+        resource_id=str(name),
+        resource_arn=arn,
+        resource_type=ResourceType.LOG_GROUP,
+        region=region,
+        account_id=account,
+        name=str(name),
+        environment=infer_environment({}, str(name)),
+        specs={
+            "retention_in_days": raw.get("retentionInDays"),
+            "stored_bytes": int(stored),
+            "log_group_class": klass,
+            "usd_per_gb_month": rate,
+        },
+        monthly_cost_usd=round(stored / 1e9 * rate, 4),
+        created_at=created,
+    )
+
+
 async def _guard(
     coro: Awaitable[list[dict[str, Any]]], what: str, region: str, warnings: list[str]
 ) -> list[dict[str, Any]]:
@@ -389,6 +424,7 @@ async def _discover_region(
         _guard(cloud.list_elastic_ips(region), "list_elastic_ips", region, warnings),
         _guard(cloud.list_ebs_snapshots(region), "list_ebs_snapshots", region, warnings),
     )
+    logs = await _guard(cloud.list_log_groups(region), "list_log_groups", region, warnings)
     out: list[DiscoveredResource] = []
 
     def add(label: str, fn: Callable[[], DiscoveredResource | None]) -> None:
@@ -415,6 +451,8 @@ async def _discover_region(
         add(f"eip {e.get('AllocationId')}", partial(_eip, e, region, account_id, catalog))
     for s in snaps:
         add(f"snapshot {s.get('SnapshotId')}", partial(_snapshot, s, region, account_id, catalog, volume_ids))
+    for g in logs:
+        add(f"log group {g.get('logGroupName')}", partial(_log_group, g, region, account_id))
     return out
 
 

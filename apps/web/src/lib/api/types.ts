@@ -10,7 +10,8 @@ export type ResourceType =
   | "rds_instance"
   | "nat_gateway"
   | "eip"
-  | "ebs_snapshot";
+  | "ebs_snapshot"
+  | "log_group";
 export type Environment = "prod" | "staging" | "dev" | "unknown";
 export type FindingType =
   | "unattached_ebs"
@@ -22,7 +23,9 @@ export type FindingType =
   | "rightsize_rds"
   | "idle_nat"
   | "unassociated_eip"
-  | "stale_snapshot";
+  | "stale_snapshot"
+  | "log_no_retention"
+  | "nat_gateway_endpoint";
 export type WorkloadClass = "DEAD" | "OVERPROVISIONED" | "BURSTY_CRON" | "HEALTHY" | "STATIC_WASTE";
 export type FindingStatus =
   | "open"
@@ -38,6 +41,7 @@ export type ActionKind =
   | "scale_to_zero"
   | "snapshot_and_stop_runbook"
   | "batch_cleanup_runbook"
+  | "set_retention"
   | "advisory";
 export type RiskLevel = "NONE" | "LOW" | "MEDIUM" | "HIGH";
 export type PrState = "open" | "merged" | "closed" | "simulated_open" | "simulated_merged";

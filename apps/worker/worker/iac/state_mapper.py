@@ -19,6 +19,7 @@ TF_TYPES: dict[ResourceType, tuple[str, ...]] = {
     ResourceType.RDS_INSTANCE: ("aws_db_instance", "aws_rds_cluster_instance"),
     ResourceType.NAT_GATEWAY: ("aws_nat_gateway",),
     ResourceType.EIP: ("aws_eip",),
+    ResourceType.LOG_GROUP: ("aws_cloudwatch_log_group",),
     ResourceType.EBS_SNAPSHOT: ("aws_ebs_snapshot",),
 }
 _ID_ATTRS = ("id", "arn", "allocation_id", "identifier", "public_ip")
