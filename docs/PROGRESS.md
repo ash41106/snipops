@@ -254,6 +254,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - Cost gate (round 2): peers with negative, NaN or non-numeric P99.9 CPU/memory are dropped (values over 100% clamped).
   - Scream test (round 2): `supported` reflects start-time checks only; if a check trips while a test is running the card keeps its stage and shows `guard_warning` (delete blocked, revert or close the stop PR).
   - Negotiator (round 4): an impossible or past `until` date is rejected with a reply in the PR (audit `intent_rule_rejected`, no rule saved); commands inside code blocks, inline code or `>` quotes are ignored.
+  - Load replay (round 4): a smaller-RAM target with no memory metric is INCONCLUSIVE (not passed; PR section shows a warning, advisory added); NetworkIn/NetworkOut are converted with their own periods on a per-minute grid.
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.

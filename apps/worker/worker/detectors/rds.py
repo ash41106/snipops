@@ -165,7 +165,12 @@ def _rightsize(
     from worker.detectors.ec2 import _replay
 
     replay = _replay(ctx, res, "rds", rec.current_type, rec.target_type)
-    if replay is not None and not replay["passed"]:
+    if replay is not None and replay.get("verdict") == "inconclusive":
+        advisories.append(
+            f"Load replay INCONCLUSIVE on {rec.target_type}: it has less memory and there is no memory metric. "
+            "Check memory before merging."
+        )
+    elif replay is not None and not replay["passed"]:
         advisories.append(
             f"Load replay FAILED on {rec.target_type}: recent telemetry would have saturated it. Review before merging."
         )

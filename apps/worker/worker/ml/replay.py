@@ -122,27 +122,39 @@ def replay_rightsize(
                 "detail": f"peak {mem_peak:.1f}% of {tgt_ram:g} GiB; {mem_over * period_min} min out of memory",
             }
         )
+    elif 0 < tgt_ram < cur_ram:
+        # Shrinking RAM blind: nothing proves the workload fits, so the replay cannot pass.
+        result["inconclusive"] = True
+        checks.append({"name": "memory", "passed": None,
+                       "detail": f"no memory metric (CloudWatch agent) and {target_type} has less RAM "
+                       f"({tgt_ram:g} GiB vs {cur_ram:g} GiB); memory fit is unproven"})
     else:
         checks.append({"name": "memory", "passed": None, "detail": "no memory metric (CloudWatch agent); not simulated"})
 
     tgt_net = _spec_value(target_spec, "net_gbps_baseline")
     net_in, net_out = series.get("NetworkIn"), series.get("NetworkOut")
     if tgt_net > 0 and (net_in or net_out):
-        n = max(len(net_in.values) if net_in else 0, len(net_out.values) if net_out else 0)
-        period_s = (net_in or net_out).period_seconds  # type: ignore[union-attr]
-
-        def at(s: MetricSeries | None, i: int) -> float:
-            return float(s.values[i]) if s is not None and i < len(s.values) else 0.0
-
-        gbps = [(at(net_in, i) + at(net_out, i)) * 8 / 1e9 / period_s for i in range(n)]
+        # Each direction has its own sampling period: convert to Gbps per series, then add them on a
+        # common minute grid (a 300 s sample covers five 60 s samples).
+        per_min: dict[int, float] = {}
+        for s in (net_in, net_out):
+            if s is None or not s.values:
+                continue
+            p_s = max(1, int(s.period_seconds or 60))
+            step = max(1, p_s // 60)
+            for i, v in enumerate(s.values):
+                g = max(0.0, float(v)) * 8 / 1e9 / p_s
+                for k in range(i * step, (i + 1) * step):
+                    per_min[k] = per_min.get(k, 0.0) + g
+        gbps = list(per_min.values())
         peak_gbps = max(gbps) if gbps else 0.0
-        over = sum(1 for g in gbps if g > tgt_net)
-        result["network"] = {"peak_gbps": round(peak_gbps, 4), "baseline_gbps": tgt_net, "minutes_over_baseline": over * period_min}
+        over_min = sum(1 for g in gbps if g > tgt_net)
+        result["network"] = {"peak_gbps": round(peak_gbps, 4), "baseline_gbps": tgt_net, "minutes_over_baseline": over_min}
         checks.append(
             {
                 "name": "network",
                 "passed": over == 0,
-                "detail": f"peak {peak_gbps:.3f} Gbps vs {tgt_net:g} Gbps baseline; {over * period_min} min above",
+                "detail": f"peak {peak_gbps:.3f} Gbps vs {tgt_net:g} Gbps baseline; {over_min} min above",
             }
         )
 
@@ -170,7 +182,9 @@ def replay_rightsize(
         )
 
     result["checks"] = checks
-    result["passed"] = all(c["passed"] is not False for c in checks)
+    failed = any(c["passed"] is False for c in checks)
+    result["verdict"] = "failed" if failed else ("inconclusive" if result.get("inconclusive") else "passed")
+    result["passed"] = result["verdict"] == "passed"
     return result
 
 
@@ -180,7 +194,8 @@ def _iso(ts: datetime) -> str:
 
 def replay_markdown(replay: dict[str, Any]) -> str:
     """PR-ready section text."""
-    verdict = "PASSED" if replay.get("passed") else "FAILED"
+    verdict = "PASSED" if replay.get("passed") else (
+        "INCONCLUSIVE" if replay.get("verdict") == "inconclusive" else "FAILED")
     lines = [
         f"Replayed **{replay['minutes_simulated']:,} minutes** of real telemetry against "
         f"`{replay['target_type']}`: **{verdict}**.",
@@ -191,6 +206,9 @@ def replay_markdown(replay: dict[str, Any]) -> str:
     for c in replay.get("checks", []):
         mark = "pass" if c["passed"] else ("n/a" if c["passed"] is None else "FAIL")
         lines.append(f"| {c['name']} | {mark} | {c['detail']} |")
+    if replay.get("verdict") == "inconclusive":
+        lines += ["", "> **Warning:** the target has less memory and this instance reports no memory metric. "
+                  "Install the CloudWatch agent (mem_used_percent) or check memory by hand before merging."]
     cpu = replay.get("cpu") or {}
     if cpu.get("peak_at"):
         lines += ["", f"Worst moment: {cpu['peak_at']} (observed {cpu['observed_peak_pct']}% CPU on "

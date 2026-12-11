@@ -179,7 +179,7 @@ def get_finding(c: SnipOpsClient, args: dict[str, Any]) -> str:
     if isinstance(ev.get("replay"), dict):
         r = ev["replay"]
         parts.append(
-            f"Load replay: {'PASSED' if r.get('passed') else 'FAILED'} over {r.get('minutes_simulated'):,} minutes "
+            f"Load replay: {str(r.get('verdict') or ('passed' if r.get('passed') else 'failed')).upper()} over {r.get('minutes_simulated'):,} minutes "
             f"(peak CPU on target {((r.get('cpu') or {}).get('peak_pct'))}%)"
         )
     if isinstance(ev.get("owner"), dict) and ev["owner"].get("suggested"):

@@ -197,7 +197,12 @@ def _rightsize(ctx: DetectionContext, res: DiscoveredResource, an: WorkloadAnaly
     advisories = list(rec.notes)
     advisories += [f"Alternative: {a.target_type} — {a.reason}" for a in rec.alternatives]
     replay = _replay(ctx, res, "ec2", rec.current_type, rec.target_type)
-    if replay is not None and not replay["passed"]:
+    if replay is not None and replay.get("verdict") == "inconclusive":
+        advisories.append(
+            f"Load replay INCONCLUSIVE on {rec.target_type}: it has less memory and there is no memory metric. "
+            "Check memory before merging."
+        )
+    elif replay is not None and not replay["passed"]:
         advisories.append(
             f"Load replay FAILED on {rec.target_type}: the last {replay['minutes_simulated']:,} minutes of "
             "telemetry would have saturated it. Review before merging."

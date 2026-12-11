@@ -23,7 +23,8 @@ SMALL = {"vcpu": 2, "ram_gb": 8, "net_gbps_baseline": 0.75}
 
 def test_low_load_passes_and_reports_peak():
     r = replay_rightsize(
-        {"CPUUtilization": _series("CPUUtilization", [5, 10, 15, 12])},
+        {"CPUUtilization": _series("CPUUtilization", [5, 10, 15, 12]),
+         "mem_used_percent": _series("mem_used_percent", [10, 10, 10, 10])},
         current_type="m6i.2xlarge", target_type="m6i.large", current_spec=BIG, target_spec=SMALL,
     )
     assert r is not None and r["passed"]
@@ -70,3 +71,43 @@ def test_burstable_target_runs_out_of_credits():
 
 def test_no_cpu_series_returns_none():
     assert replay_rightsize({}, current_type="a", target_type="b", current_spec=BIG, target_spec=SMALL) is None
+
+
+def test_smaller_ram_without_memory_metric_is_inconclusive():
+    r = replay_rightsize(
+        {"CPUUtilization": _series("CPUUtilization", [5, 10, 15, 12])},
+        current_type="m6i.2xlarge", target_type="m6i.large", current_spec=BIG, target_spec=SMALL,
+    )
+    assert r is not None and not r["passed"] and r["verdict"] == "inconclusive"
+    md = replay_markdown(r)
+    assert "INCONCLUSIVE" in md and "Warning" in md and "FAILED" not in md
+    # same RAM: no memory risk, so it can still pass without the metric
+    same = replay_rightsize(
+        {"CPUUtilization": _series("CPUUtilization", [5, 10])},
+        current_type="c6i.2xlarge", target_type="m6i.large", current_spec={"vcpu": 8, "ram_gb": 8},
+        target_spec=SMALL,
+    )
+    assert same is not None and same["passed"] and same["verdict"] == "passed"
+
+
+def test_network_uses_each_series_own_period():
+    def net(name, values, period):
+        return MetricSeries(metric=name, namespace="AWS/EC2", unit="bytes", period_seconds=period,
+                            timestamps=[T0 + timedelta(seconds=period * i) for i in range(len(values))], values=values)
+
+    gb = 1e9 / 8  # bytes that make 1 Gb
+    series = {
+        "CPUUtilization": MetricSeries(metric="CPUUtilization", namespace="AWS/EC2", unit="percent",
+                                       period_seconds=300, timestamps=[T0], values=[5.0]),
+        "mem_used_percent": MetricSeries(metric="mem_used_percent", namespace="CWAgent", unit="percent",
+                                         period_seconds=300, timestamps=[T0], values=[5.0]),
+        # 0.5 Gbps in for 5 minutes, sampled every 60 s
+        "NetworkIn": net("NetworkIn", [0.5 * gb * 60] * 5, 60),
+        # 0.1 Gbps out, one 300 s sample
+        "NetworkOut": net("NetworkOut", [0.1 * gb * 300], 300),
+    }
+    r = replay_rightsize(series, current_type="m6i.2xlarge", target_type="m6i.large", current_spec=BIG,
+                         target_spec=SMALL)
+    assert r is not None
+    assert abs(r["network"]["peak_gbps"] - 0.6) < 1e-6  # not 0.5 + 0.1*5 (wrong period) nor 0.5/5
+    assert r["network"]["minutes_over_baseline"] == 0
