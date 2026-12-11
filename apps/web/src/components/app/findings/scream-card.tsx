@@ -134,7 +134,7 @@ export function ScreamCard({ finding, canAct }: { finding: FindingDetail; canAct
                 toast.error("Couldn't simulate", { description: errorMessage(e) });
               }
             }}>
-            Demo: someone starts it again
+            Demo: someone screamed (start it again)
           </Button>
         )}
         {prId && (

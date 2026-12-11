@@ -143,3 +143,20 @@ async def test_token_cap_holds_when_requests_interleave(client: httpx.AsyncClien
     monkeypatch.setattr(api_tokens, "list_tokens", slow_list)
     burst = await asyncio.gather(*[client.post("/auth/api-tokens", json={"name": f"b{i}"}, headers=h) for i in range(3)])
     assert sorted(r.status_code for r in burst) == [200, 409, 409], [r.text for r in burst]
+
+
+async def test_two_simultaneous_creates_at_19_tokens_give_one_200_and_one_409(client: httpx.AsyncClient) -> None:
+    """Truly concurrent: both requests are in flight together (asyncio.gather) against SQLite."""
+    import asyncio
+
+    from app.routers.auth import MAX_ACTIVE_API_TOKENS
+
+    session = await register(client)
+    h = session["headers"]
+    for i in range(MAX_ACTIVE_API_TOKENS - 1):  # 19 active
+        assert (await client.post("/auth/api-tokens", json={"name": f"t{i}"}, headers=h)).status_code == 200
+    a, b = await asyncio.gather(client.post("/auth/api-tokens", json={"name": "a"}, headers=h),
+                                client.post("/auth/api-tokens", json={"name": "b"}, headers=h))
+    assert sorted([a.status_code, b.status_code]) == [200, 409], (a.text, b.text)
+    active = [t for t in (await client.get("/auth/api-tokens", headers=h)).json()["items"] if not t["revoked"]]
+    assert len(active) == MAX_ACTIVE_API_TOKENS == 20
