@@ -28,9 +28,11 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
 PROTOCOL_VERSION = "2025-06-18"
+SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_INFO = {"name": "snipops", "version": "0.1.0"}
 API_PREFIX = "/api/v1"
 TIMEOUT_S = 60
@@ -122,22 +124,48 @@ def list_findings(c: SnipOpsClient, args: dict[str, Any]) -> str:
     )
 
 
+def _norm_path(path: Any) -> str:
+    p = str(path or "").replace("\\", "/")
+    while p.startswith("./"):
+        p = p.removeprefix("./")
+    return p
+
+
+def path_matches(mapped: str, want: str) -> bool:
+    """Same file, compared on whole path segments: ``main.tf`` never matches ``modules/x/main.tf``."""
+    p, w = _norm_path(mapped).lstrip("/"), _norm_path(want)
+    if not p or not w:
+        return False
+    if p == w.lstrip("/"):
+        return True
+    if "/" in w.lstrip("/") and p.endswith("/" + w.lstrip("/")):
+        return True  # the caller gave a shorter, but multi-segment, repo path
+    # the caller gave an absolute / longer path; the mapped path must be multi-segment to avoid root clashes
+    return "/" in p and w.endswith("/" + p)
+
+
 def findings_for_file(c: SnipOpsClient, args: dict[str, Any]) -> str:
-    want = str(args.get("file_path") or "").replace("\\", "/").lstrip("./")
+    want = _norm_path(args.get("file_path"))
     if not want:
         raise ApiError("file_path is required")
     out = c.get("/findings", status="open,blocked_safety,pr_created", limit=500)
-    hits = [
-        f for f in out.get("items", [])
-        if (p := ((f.get("iac") or {}).get("file_path") or "")) and (p == want or p.endswith("/" + want) or want.endswith("/" + p))
-    ]
+    hits = [f for f in out.get("items", []) if path_matches((f.get("iac") or {}).get("file_path") or "", want)]
     if not hits:
         return f"SnipOps has no open findings mapped to {want}."
     return f"{len(hits)} finding(s) in {want}:\n" + "\n".join(_line(f) for f in hits)
 
 
+def _fid(args: dict[str, Any]) -> str:
+    raw = args.get("finding_id")
+    try:
+        value = str(uuid.UUID(str(raw)))
+    except (ValueError, TypeError, AttributeError):
+        raise ApiError("finding_id must be a SnipOps finding UUID (from snipops_list_findings)") from None
+    return urllib.parse.quote(value, safe="")
+
+
 def get_finding(c: SnipOpsClient, args: dict[str, Any]) -> str:
-    f = c.get(f"/findings/{args['finding_id']}")
+    f = c.get(f"/findings/{_fid(args)}")
     res, action = f.get("resource") or {}, f.get("recommended_action") or {}
     ev = f.get("evidence") or {}
     parts = [
@@ -163,7 +191,7 @@ def get_finding(c: SnipOpsClient, args: dict[str, Any]) -> str:
 
 
 def check_safety(c: SnipOpsClient, args: dict[str, Any]) -> str:
-    f = c.get(f"/findings/{args['finding_id']}")
+    f = c.get(f"/findings/{_fid(args)}")
     lines = [f"Safety score {float(f.get('safety_score') or 0):.3f}; status {f.get('status')}."]
     for item in f.get("safety_breakdown") or []:
         mark = "ok " if item.get("passed") else ("BLOCK" if item.get("blocking") else "warn")
@@ -182,7 +210,7 @@ def check_safety(c: SnipOpsClient, args: dict[str, Any]) -> str:
 
 
 def get_patch(c: SnipOpsClient, args: dict[str, Any]) -> str:
-    f = c.get(f"/findings/{args['finding_id']}")
+    f = c.get(f"/findings/{_fid(args)}")
     mapping = f.get("iac_mapping") or {}
     preview = f.get("patch_preview") or {}
     if mapping.get("mode") != "terraform":
@@ -200,7 +228,7 @@ def get_patch(c: SnipOpsClient, args: dict[str, Any]) -> str:
 
 
 def open_pr(c: SnipOpsClient, args: dict[str, Any]) -> str:
-    out = c.post(f"/findings/{args['finding_id']}/remediate")
+    out = c.post(f"/findings/{_fid(args)}/remediate")
     return "Pull request requested; SnipOps validates the patch first. " + json.dumps(out)[:400]
 
 
@@ -225,7 +253,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Findings whose resource is defined in this Terraform file (use on the file you are editing).",
         "inputSchema": {
             "type": "object",
-            "properties": {"file_path": {"type": "string", "description": "repo-relative path, e.g. modules/disk/main.tf"}},
+            "properties": {"file_path": {"type": "string", "description": "repo-relative path, e.g. modules/disk/main.tf (matched on whole path segments; a bare main.tf means the root file)"}},
             "required": ["file_path"],
         },
         "handler": findings_for_file,
@@ -265,8 +293,22 @@ _BY_NAME = {t["name"]: t for t in TOOLS}
 # ---------------------------------------------------------------------- JSON-RPC
 
 
-def handle(msg: dict[str, Any], client: SnipOpsClient) -> dict[str, Any] | None:
-    """Answer one JSON-RPC message; ``None`` for notifications."""
+def _error(mid: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
+
+
+def handle(msg: Any, client: SnipOpsClient) -> dict[str, Any] | None:
+    """Answer one JSON-RPC message; ``None`` for notifications. Never raises."""
+    if not isinstance(msg, dict):
+        return _error(None, -32600, "invalid request")
+    try:
+        return _handle(msg, client)
+    except Exception as exc:  # the server must outlive any bad request
+        mid = msg.get("id")
+        return None if mid is None else _error(mid, -32603, f"internal error: {type(exc).__name__}")
+
+
+def _handle(msg: dict[str, Any], client: SnipOpsClient) -> dict[str, Any] | None:
     method, mid = msg.get("method"), msg.get("id")
     if mid is None:  # notification (e.g. notifications/initialized)
         return None
@@ -275,10 +317,12 @@ def handle(msg: dict[str, Any], client: SnipOpsClient) -> dict[str, Any] | None:
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
     if method == "initialize":
-        asked = (msg.get("params") or {}).get("protocolVersion")
+        params = msg.get("params")
+        asked = params.get("protocolVersion") if isinstance(params, dict) else None
         return ok(
             {
-                "protocolVersion": asked or PROTOCOL_VERSION,
+                # the requested version if we speak it, otherwise our own (the client decides whether to continue)
+                "protocolVersion": asked if asked in SUPPORTED_PROTOCOL_VERSIONS else PROTOCOL_VERSION,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
                 "instructions": "Use SnipOps to check whether AWS resources in Terraform are wasteful and "
@@ -290,15 +334,28 @@ def handle(msg: dict[str, Any], client: SnipOpsClient) -> dict[str, Any] | None:
     if method == "tools/list":
         return ok({"tools": [{k: v for k, v in t.items() if k != "handler"} for t in TOOLS]})
     if method == "tools/call":
-        params = msg.get("params") or {}
-        tool = _BY_NAME.get(params.get("name"))
+        params = msg.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return _error(mid, -32602, "params must be an object")
+        name = params.get("name")
+        tool = _BY_NAME.get(name) if isinstance(name, str) else None
         if tool is None:
-            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"}}
+            return _error(mid, -32602, f"unknown tool {name!r}")
+        arguments = params.get("arguments")
+        if arguments is None:
+            arguments = {}
+        if not isinstance(arguments, dict):
+            return _error(mid, -32602, "arguments must be an object")
         try:
-            text = tool["handler"](client, params.get("arguments") or {})
+            text = tool["handler"](client, arguments)
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
-        except (ApiError, KeyError, ValueError) as exc:
+        except ApiError as exc:
             return ok({"content": [{"type": "text", "text": f"SnipOps error: {exc}"}], "isError": True})
+        except Exception as exc:  # any bug in a tool is a tool error, never a dead server
+            return ok({"content": [{"type": "text", "text": f"SnipOps error: {type(exc).__name__}: {exc}"}],
+                       "isError": True})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
 
 
@@ -310,10 +367,10 @@ def main() -> None:
             continue
         try:
             msg = json.loads(line)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):  # JSONDecodeError is a ValueError
             reply: dict[str, Any] | None = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
         else:
-            reply = handle(msg, client) if isinstance(msg, dict) else None
+            reply = handle(msg, client)
         if reply is not None:
             sys.stdout.write(json.dumps(reply) + "\n")
             sys.stdout.flush()
