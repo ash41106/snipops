@@ -13,7 +13,9 @@ from worker.domain import (
     SafetyEvaluation,
     WorkloadClass,
 )
+import pytest
 from worker.remediation import patch_runner
+from worker.remediation.binaries import resolve_binary
 from worker.remediation import scream as st
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -41,6 +43,7 @@ def test_support_rules():
     assert "single" in st.unsupported_reason(_finding(plan=[]))
 
 
+@pytest.mark.skipif(resolve_binary("hcl-patcher") is None, reason="hcl-patcher not built")
 def test_stop_then_finish_on_a_real_file(tmp_path: Path):
     (tmp_path / "main.tf").write_text(MAIN)
     f = _finding()

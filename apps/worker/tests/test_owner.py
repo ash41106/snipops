@@ -71,3 +71,28 @@ def test_detect_owner_none_without_signals():
         detect_owner(tags=None, repo_dir=None, file_path=None, vcs=None, repo_full_name=None, cloudtrail_events=[])
     )
     assert got is None
+
+
+def test_codeowners_star_stays_in_one_segment_and_double_star_crosses():
+    from worker.iac.owner import _codeowners_match as m
+
+    assert m("/envs/*.tf", "envs/main.tf")
+    assert not m("/envs/*.tf", "envs/prod/main.tf")
+    assert m("envs/*", "envs/main.tf") and not m("envs/*", "envs/prod/main.tf")
+    assert m("/envs/**/main.tf", "envs/prod/eu/main.tf") and m("/envs/**/main.tf", "envs/main.tf")
+    assert m("**/main.tf", "a/b/main.tf") and m("**/main.tf", "main.tf")
+    assert m("/envs/**", "envs/prod/x.tf") and not m("/envs/**", "other/envs/x.tf")
+    assert m("*.tf", "a/b/c.tf") and m("*", "anything/at/all")
+    assert m("modules/", "modules/x/main.tf") and m("modules/", "infra/modules/x/main.tf")
+    assert not m("/modules/", "infra/modules/x/main.tf")
+    assert not m("env?/main.tf", "envs/x/main.tf") and m("env?/main.tf", "envs/main.tf")
+
+
+def test_commit_owner_skips_bots():
+    from worker.iac.owner import owner_from_commits
+
+    commits = [{"author": "snipops[bot]"}] * 5 + [{"author": "dependabot[bot]"}] * 3 + [
+        {"author": "Priya"}, {"author": "Priya"}, {"author": "Sam"}]
+    out = owner_from_commits(commits, "main.tf")
+    assert out is not None and out["who"] == "Priya" and "of the last 3 commits" in out["detail"]
+    assert owner_from_commits([{"author": "snipops[bot]"}, {"author": "SnipOps"}], "main.tf") is None

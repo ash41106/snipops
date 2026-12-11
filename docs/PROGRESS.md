@@ -248,6 +248,7 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   - API tokens: non-admins list and revoke only their own tokens (admins see and revoke all); the panel notes that tokens survive sign-out-everywhere and password change.
   - Cost gate: malformed plan entries are skipped (422 for a non-object plan, never 500); a size suggestion needs at least 3 peers with the same instance family or service/Name tag (fewer = low confidence, cost only); numeric-string retention like "0" counts; table cells are escaped.
   - MCP server: any error in a request becomes isError (bad params/arguments get -32602, non-object messages -32600) and the server never exits; finding ids must be UUIDs and are URL-quoted; initialize answers with a version it supports; file lookup matches whole path segments (a bare main.tf means the root file).
+  - Owner detective: SnipOps bot and *[bot] commits no longer count; CODEOWNERS `*` stays inside one path segment and `**` crosses them. Worker scream test skips when hcl-patcher is not built.
 
 **Before rebuilding the Docker images** (planned after the 2026-12-24 scan): run `git checkout main` first, unless
 this branch has been merged on purpose. Images built from this branch would carry all of the above into the trial.

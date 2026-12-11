@@ -12,8 +12,8 @@ The result is advisory: it names who to ask and why, it never changes the safety
 
 from __future__ import annotations
 
-import fnmatch
 import logging
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,49 @@ log = logging.getLogger(__name__)
 OWNER_TAG_KEYS = ("owner", "team", "created-by", "createdby", "created_by", "maintainer", "contact")
 CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 CREATE_PREFIXES = ("Create", "Run", "Allocate", "Import", "Register")
+SNIPOPS_BOT_NAMES = {"snipops[bot]", "snipops", "snipops-bot"}
+
+
+def _is_bot(author: str) -> bool:
+    a = author.strip().lower()
+    return a in SNIPOPS_BOT_NAMES or a.endswith("[bot]")
+
+
+def _glob_re(pat: str) -> str:
+    """gitignore-style glob to regex: ``*`` and ``?`` stay inside one segment, ``**`` crosses them."""
+    out, i = [], 0
+    while i < len(pat):
+        c = pat[i]
+        if pat.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pat.startswith("/**", i) and i + 3 == len(pat):
+            out.append("/.*")
+            i += 3
+        elif pat.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif c == "*":
+            out.append("[^/]*")
+            i += 1
+        elif c == "?":
+            out.append("[^/]")
+            i += 1
+        elif c == "[":
+            j = pat.find("]", i + 1)
+            if j == -1:
+                out.append(re.escape(c))
+                i += 1
+            else:
+                body = pat[i + 1:j].replace("\\", "\\\\")
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                out.append(f"[{body}]")
+                i = j + 1
+        else:
+            out.append(re.escape(c))
+            i += 1
+    return "".join(out)
 
 
 def owner_from_tags(tags: dict[str, str] | None) -> dict[str, Any] | None:
@@ -33,20 +76,23 @@ def owner_from_tags(tags: dict[str, str] | None) -> dict[str, Any] | None:
 
 
 def _codeowners_match(pattern: str, path: str) -> bool:
-    """Small subset of the CODEOWNERS (gitignore) rules: anchors, directories and globs."""
+    """CODEOWNERS (gitignore) matching: anchors, directories, ``*`` within a segment and ``**`` across them."""
     path = path.lstrip("/")
-    anchored = pattern.startswith("/")
-    pat = pattern.lstrip("/")
-    if pat.endswith("/"):
-        pat += "**"
-    if pat.endswith("/**"):
-        prefix = pat[:-3]
-        return path.startswith(prefix + "/") if anchored or "/" in prefix else (
-            path.startswith(prefix + "/") or f"/{prefix}/" in f"/{path}"
-        )
-    if "/" not in pat and not anchored:  # bare name or glob: matches at any depth
-        return any(fnmatch.fnmatch(part, pat) for part in path.split("/")) or fnmatch.fnmatch(path, pat)
-    return fnmatch.fnmatch(path, pat.replace("**", "*")) or path.startswith(pat + "/")
+    if pattern == "*":
+        return True
+    directory = pattern.endswith("/")
+    pat = pattern.rstrip("/")
+    anchored = pat.startswith("/") or "/" in pat  # a slash anywhere but the end anchors to the repo root
+    pat = pat.lstrip("/")
+    if not pat:
+        return False
+    body = _glob_re(pat)
+    head = "" if anchored else "(?:.*/)?"
+    # the pattern names the file itself, or (always for "dir/") a directory that contains it. As on GitHub,
+    # a wildcard last segment ("docs/*") matches only direct children, not deeper files.
+    last = pat.rsplit("/", 1)[-1]
+    tail = "/.*" if directory else ("" if any(ch in last for ch in "*?[") and last != "**" else "(?:/.*)?")
+    return re.fullmatch(head + body + tail, path) is not None
 
 
 def owner_from_codeowners(text: str, file_path: str) -> dict[str, Any] | None:
@@ -78,7 +124,7 @@ def read_codeowners(repo_dir: Path | None) -> str | None:
 
 
 def owner_from_commits(commits: list[dict[str, Any]], file_path: str) -> dict[str, Any] | None:
-    authors = [str(c.get("author") or "").strip() for c in commits if c.get("author")]
+    authors = [a for c in commits if c.get("author") and not _is_bot(a := str(c.get("author")).strip())]
     if not authors:
         return None
     who, count = Counter(authors).most_common(1)[0]
