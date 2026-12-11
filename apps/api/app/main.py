@@ -19,7 +19,7 @@ from app.core.errors import install_error_handlers
 from app.core.http import BodyLimitMiddleware, SecurityHeadersMiddleware
 from app.core.rate_limit import limiter
 from app.db.session import close_db, get_db, init_db
-from app.routers import analytics, auth, connections, findings, jobs, prs, settings, webhooks
+from app.routers import analytics, auth, connections, costgate, findings, jobs, prs, settings, webhooks
 from app.services.demo import cleanup_expired_demos
 from app.services.jobs import recover_interrupted_jobs, runner
 
@@ -94,7 +94,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     app.add_middleware(
         BodyLimitMiddleware,
         limit=cfg.max_request_body_bytes,
-        overrides={f"{API_PREFIX}/webhooks/": webhooks.MAX_BODY_BYTES},
+        overrides={f"{API_PREFIX}/webhooks/": webhooks.MAX_BODY_BYTES, f"{API_PREFIX}/cost-gate": costgate.MAX_BODY_BYTES},
     )
     app.add_middleware(
         CORSMiddleware,
@@ -130,7 +130,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
                                 "mode": cfg.task_mode, "version": VERSION}
         return JSONResponse(body, status_code=200 if healthy else 503)
 
-    for module in (auth, analytics, findings, jobs, prs, settings, connections, webhooks):
+    for module in (auth, analytics, findings, jobs, prs, settings, connections, webhooks, costgate):
         api.include_router(module.router)
     app.include_router(api)
     return app

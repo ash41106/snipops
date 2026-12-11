@@ -124,3 +124,18 @@ async def test_snipops_keep_comment_learns_a_rule(client: httpx.AsyncClient) -> 
     assert (await client.post("/webhooks/github", content=body, headers=headers)).status_code == 200
     detail = (await client.get(f"/findings/{ids['finding_id']}", headers=session["headers"])).json()
     assert detail["status"] == "dismissed"
+
+
+async def test_cost_gate_endpoint(client: httpx.AsyncClient) -> None:
+    session = await register(client)
+    plan = {"resource_changes": [
+        {"address": "aws_ebs_volume.data", "type": "aws_ebs_volume", "mode": "managed",
+         "change": {"actions": ["create"], "after": {"type": "gp2", "size": 50}}},
+    ]}
+    resp = await client.post("/cost-gate", json={"plan": plan, "pull_request": "acme/infra#1"},
+                             headers=session["headers"])
+    assert resp.status_code == 200, resp.text
+    out = resp.json()
+    assert out["suggestions"][0]["suggested"] == "gp3" and out["monthly_savings_usd"] > 0
+    assert out["comment_markdown"].startswith("<!-- snipops-cost-gate -->")
+    assert (await client.post("/cost-gate", json={"plan": plan})).status_code == 401

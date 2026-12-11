@@ -215,6 +215,13 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   longer reopens a finding that a rule dismissed.
   - To use it live, the GitHub App needs the **Issue comments** event and **Issues: read & write** (for the
     reply). Not changed on `snipops-trial-ash` yet (after the tests).
+* Done: **#9 Telemetry-backed PR cost gate** (`apps/worker/worker/costgate.py`, `POST /api/v1/cost-gate`,
+  Action template `infra/github-action/snipops-cost-gate.yml`). The Action runs `terraform plan`, posts the JSON
+  plan, and posts or updates one PR comment. New or resized `aws_instance` / `aws_db_instance` are compared with
+  the org's scanned peers in the same environment (their P99.9 CPU / memory converted to the planned size, then
+  the normal rightsizing engine); gp2 volumes get gp3; log groups without retention get a retention. Advisory,
+  never blocks a merge. Tests: `test_costgate.py`, `test_webhooks.py::test_cost_gate_endpoint`.
+  - Limitation: API tokens last 12 h (`jwt_ttl_minutes`), so CI needs a long-lived API token. Not built yet.
 
 ## 5. Open decisions for the owner
 
