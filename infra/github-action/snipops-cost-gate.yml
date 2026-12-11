@@ -5,7 +5,7 @@
 # run. Advisory only: it never fails the build.
 #
 # Repository secrets: SNIPOPS_API_URL (e.g. https://snipops.example.com) and SNIPOPS_TOKEN
-# (a viewer token), plus whatever your `terraform plan` needs (e.g. AWS read-only credentials).
+# (create one in SnipOps: Settings > Organization > API tokens, read-only), plus whatever your `terraform plan` needs (e.g. AWS read-only credentials).
 name: snipops-cost-gate
 
 on:

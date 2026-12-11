@@ -64,6 +64,8 @@ class TokenClaims:
     role: str
     expires_at: datetime
     version: int = 0
+    kind: str = "session"  # "session" (browser / login) or "api" (long-lived, for CI and agents)
+    jti: str | None = None
 
 
 def create_access_token(
@@ -74,6 +76,7 @@ def create_access_token(
     role: str,
     ttl: timedelta | None = None,
     version: int = 0,
+    kind: str = "session",
 ) -> tuple[str, datetime]:
     now = datetime.now(UTC)
     expires = now + (ttl if ttl is not None else timedelta(minutes=settings.jwt_ttl_minutes))
@@ -86,6 +89,8 @@ def create_access_token(
         "exp": int(expires.timestamp()),
         "jti": uuid.uuid4().hex,
     }
+    if kind != "session":
+        payload["kind"] = kind
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256"), expires
 
 
@@ -100,6 +105,8 @@ def decode_access_token(settings: Settings, token: str) -> TokenClaims:
             role=str(data.get("role", "viewer")),
             expires_at=datetime.fromtimestamp(data["exp"], UTC),
             version=int(data.get("ver", 0)),
+            kind=str(data.get("kind", "session")),
+            jti=data.get("jti"),
         )
     except jwt.ExpiredSignatureError as exc:
         raise ApiError(401, "token_expired", "Session expired; please sign in again") from exc

@@ -612,3 +612,12 @@ export interface ScreamState {
   stopped_at: string | null;
   ends_at: string | null;
 }
+
+export interface ApiToken {
+  id: string;
+  name: string;
+  role: "viewer" | "engineer";
+  expires_at: string;
+  created_at?: string;
+  revoked?: boolean;
+}

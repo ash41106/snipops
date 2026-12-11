@@ -10,7 +10,8 @@ claude mcp add snipops --env SNIPOPS_API_URL=http://localhost:8000 --env SNIPOPS
   -- python apps/mcp/snipops_mcp.py
 ```
 
-Auth: `SNIPOPS_TOKEN` (the `access_token` from `POST /api/v1/auth/login`), or `SNIPOPS_EMAIL` +
+Auth: `SNIPOPS_TOKEN` (an API token from Settings > Organization > API tokens; pick "can open PRs" if
+the agent should use `snipops_open_pr`), or `SNIPOPS_EMAIL` +
 `SNIPOPS_PASSWORD`, or `SNIPOPS_DEMO=1` for a demo workspace.
 
 | Tool | What it answers |

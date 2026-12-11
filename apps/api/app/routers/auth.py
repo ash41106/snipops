@@ -213,3 +213,62 @@ async def demo_reset(ctx: Ctx = admin) -> dict[str, Any]:
     job_id = await runner.submit("demo_reset", ctx.org_id, ctx.user_id, {}, lock_key=SCAN_LOCK)
     return {"job_id": str(job_id)}
 
+
+
+class ApiTokenBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    days: int = Field(default=90, ge=1, le=365)
+    role: str = Field(default="viewer", pattern="^(viewer|engineer)$")
+
+
+def _require_session(request: Request, settings: Settings) -> None:
+    """API tokens can't mint or revoke API tokens: a leaked CI token must not be able to extend itself."""
+    token = _extract_token(request)
+    if token and decode_access_token(settings, token).kind != "session":
+        raise forbidden("Sign in to manage API tokens")
+
+
+@router.post("/auth/api-tokens")
+async def create_api_token(
+    body: ApiTokenBody, request: Request, ctx: Ctx = Depends(current_ctx), settings: Settings = Depends(get_settings)
+) -> dict[str, Any]:
+    from datetime import timedelta
+
+    from app.deps import ROLE_RANK
+
+    _require_session(request, settings)
+    if ROLE_RANK.get(body.role, 0) > ROLE_RANK.get(ctx.role, 0):
+        raise forbidden(f"You can't create a token above your own role ({ctx.role})")
+    token, expires = create_access_token(
+        settings, user_id=ctx.user_id, org_id=ctx.org_id, role=body.role, ttl=timedelta(days=body.days), kind="api"
+    )
+    jti = decode_access_token(settings, token).jti
+    name = clean_text(body.name)
+    async with ctx.tx() as s:
+        add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="api_token_created", target_id=jti,
+                  metadata={"name": name, "role": body.role, "expires_at": expires.isoformat()})
+    return {"id": jti, "name": name, "role": body.role, "expires_at": expires.isoformat(), "token": token}
+
+
+@router.get("/auth/api-tokens")
+async def list_api_tokens(ctx: Ctx = Depends(current_ctx)) -> dict[str, Any]:
+    from app.services.api_tokens import list_tokens
+
+    async with ctx.tx() as s:
+        return {"items": await list_tokens(s, ctx.org_id)}
+
+
+@router.delete("/auth/api-tokens/{token_id}", status_code=204)
+async def revoke_api_token(
+    token_id: str, request: Request, ctx: Ctx = Depends(current_ctx), settings: Settings = Depends(get_settings)
+) -> Response:
+    from app.services.api_tokens import list_tokens
+
+    _require_session(request, settings)
+    async with ctx.tx() as s:
+        known = {t["id"]: t for t in await list_tokens(s, ctx.org_id)}
+        if token_id not in known:
+            raise ApiError(404, "not_found", "API token not found")
+        if not known[token_id]["revoked"]:
+            add_audit(s, org_id=ctx.org_id, actor_user_id=ctx.user_id, action="api_token_revoked", target_id=token_id)
+    return Response(status_code=204)

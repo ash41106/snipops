@@ -221,7 +221,10 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
   the org's scanned peers in the same environment (their P99.9 CPU / memory converted to the planned size, then
   the normal rightsizing engine); gp2 volumes get gp3; log groups without retention get a retention. Advisory,
   never blocks a merge. Tests: `test_costgate.py`, `test_webhooks.py::test_cost_gate_endpoint`.
-  - Limitation: API tokens last 12 h (`jwt_ttl_minutes`), so CI needs a long-lived API token. Not built yet.
+  - Long-lived **API tokens** (2026-12-11): Settings > Organization > API tokens, or `POST/GET/DELETE
+    /api/v1/auth/api-tokens`. JWTs with `kind = "api"`, 1-365 days (UI: 90), role viewer or engineer (never above
+    the creator's role). They survive sign-out, are revoked explicitly (audit `api_token_revoked`, checked on every
+    request), are shown once, and cannot create or revoke tokens. Tests: `apps/api/tests/test_api_tokens.py`.
 * Done: **#1 Scream test** (`apps/worker/worker/remediation/scream.py`, `apps/api/app/services/scream.py`, UI card
   `apps/web/src/components/app/findings/scream-card.tsx`). For a zombie EC2 instance that is one top-level
   `aws_instance` (not in a module or loop):

@@ -7,6 +7,7 @@
  * should forward the incoming cookie via `init.headers`.
  */
 import type {
+  ApiToken,
   AuditLog,
   AwsTemplate,
   CloudAccount,
@@ -116,6 +117,10 @@ export const api = {
     logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
     changePassword: (current_password: string, new_password: string) =>
       apiFetch<Session>("/auth/change-password", json({ current_password, new_password })),
+    apiTokens: () => apiFetch<{ items: ApiToken[] }>("/auth/api-tokens"),
+    createApiToken: (body: { name: string; days: number; role: "viewer" | "engineer" }) =>
+      apiFetch<ApiToken & { token: string }>("/auth/api-tokens", json(body)),
+    revokeApiToken: (id: string) => apiFetch<void>(`/auth/api-tokens/${id}`, { method: "DELETE" }),
   },
   demo: {
     reset: () => apiFetch<{ job_id: string }>("/demo/reset", json({})),

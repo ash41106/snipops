@@ -25,6 +25,7 @@ import {
   blackPill,
   errorMessage,
 } from "@/components/app/primitives";
+import { ApiTokensPanel } from "@/components/app/settings/api-tokens";
 import { api } from "@/lib/api/client";
 import type { FindingType, Policy, PolicyUpdate } from "@/lib/api/types";
 import { FINDING_LABEL, dateTime, relTime, usd } from "@/lib/format";
@@ -574,6 +575,7 @@ function OrgTab() {
           </div>
         </GlassPanel>
         {!org.is_demo_mode && <PasswordPanel />}
+        <ApiTokensPanel canEngineer={user.role !== "viewer"} />
         <GlassPanel>
           <PanelHeader
             title="Connections"
