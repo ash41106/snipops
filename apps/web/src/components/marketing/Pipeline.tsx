@@ -109,7 +109,7 @@ function Artifact({ i }: { i: number }) {
               <i style={{ width: `${w}%` }} />
             </div>
           ))}
-          <div className="mk-small">42 resources · 90 days · 1-minute P99.9</div>
+          <div className="mk-small">46 resources · 90 days · 1-minute P99.9</div>
         </div>
       );
     case 1:

@@ -53,7 +53,8 @@ async def scream_state(s: Any, org_id: Any, finding: WasteFinding, resource: Clo
         return out
     if stop.pr_state not in MERGED or stop.merged_at is None:
         return out
-    ends = stop.merged_at + timedelta(days=wait)
+    # Demo sandbox: simulated time cannot pass, so the wait is skipped (the next demo scan decides).
+    ends = stop.merged_at + timedelta(days=0 if stop.pr_state == "simulated_merged" else wait)
     out.update(stopped_at=stop.merged_at.isoformat(), ends_at=ends.isoformat())
     seen = resource.last_seen_at
     state = (resource.specs or {}).get("state")

@@ -47,14 +47,15 @@ async def applied_changes(session: AsyncSession, org_id: uuid.UUID) -> dict[str,
             .where(RemediationPR.org_id == org_id, RemediationPR.pr_state.in_(MERGED_PR_STATES))
         )
     ).all()
+    rows = sorted((r for r in rows if r[0].merged_at is not None), key=lambda r: r[0].merged_at)  # latest wins
     return {
         res.resource_id: {
             "merged_at": pr.merged_at,
             "projected_monthly_usd": float(f.projected_monthly_usd),
             "action": dict(f.recommended_action or {}),
+            "scream_stop": (pr.branch_name or "").startswith("finops/scream-stop-"),
         }
         for pr, f, res in rows
-        if pr.merged_at is not None
     }
 
 

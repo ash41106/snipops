@@ -113,3 +113,15 @@ async def test_scream_test_unavailable_inside_modules(client: httpx.AsyncClient)
     st = (await client.get(url, headers=session["headers"])).json()
     assert st["stage"] == "unavailable" and "module" in st["reason"]
     assert (await client.post(url, headers=session["headers"])).status_code == 409
+
+
+async def test_demo_scream_test_skips_the_wait(client: httpx.AsyncClient) -> None:
+    session = await register(client)
+    ids = await _seed(session["org"]["id"])
+    await _stop_pr(ids, merged_days_ago=0.01)
+    async with tenant_session(ids["oid"]) as s:
+        pr = (await s.execute(select(RemediationPR).where(RemediationPR.finding_id == ids["fid"]))).scalar_one()
+        pr.pr_state = "simulated_merged"
+    await _resource(ids, "stopped", seen_days_ago=0)
+    st = (await client.get(f"/findings/{ids['finding_id']}/scream-test", headers=session["headers"])).json()
+    assert st["stage"] == "ready"

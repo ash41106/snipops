@@ -30,7 +30,9 @@ async def _scan() -> list[CandidateFinding]:
     resources = await discover_inventory(
         provider, account_id=provider.ACCOUNT_ID, regions=list(provider.REGIONS), catalog=catalog, now=NOW
     )
-    assert len(resources) == 42
+    # The 42-resource roster plus the CloudWatch Logs groups (outside the roster).
+    assert sum(r.resource_type is not ResourceType.LOG_GROUP for r in resources) == 42
+    assert sum(r.resource_type is ResourceType.LOG_GROUP for r in resources) == len(provider.LOG_GROUPS)
     start = NOW - timedelta(days=90)
     fetched = await asyncio.gather(
         *(fetch_resource_metrics(provider, r, start=start, end=NOW) for r in resources)
@@ -191,3 +193,10 @@ def test_supersede_rules(findings: list[CandidateFinding]) -> None:
     assert sup["vol-0c1d2e3f4a5b60012:gp2_to_gp3"] == "i-0e9d4c3b2a1f0e5d7:zombie_ec2"
     # gp2 PVC volume being deleted does not also get a gp2 -> gp3 change.
     assert sup["vol-0b8d4f0a2c6e30004:gp2_to_gp3"] == "vol-0b8d4f0a2c6e30004:unattached_ebs"
+
+
+def test_demo_log_groups(findings: list[CandidateFinding]) -> None:
+    logs = {f.resource_id: f for f in findings if f.finding_type is FindingType.LOG_NO_RETENTION}
+    # api-access (Terraform) and the console-made Lambda group; workers has a retention, audit is kept on purpose.
+    assert set(logs) == {"/acme/prod/api-access", "/aws/lambda/legacy-thumbnailer"}
+    assert all(f.monthly_savings_usd > 0 for f in logs.values())

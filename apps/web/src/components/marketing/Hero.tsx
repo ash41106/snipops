@@ -61,8 +61,8 @@ const STATS = [
     key: "waste",
     tone: "cream",
     label: "waste surfaced in the 90-day Acme demo",
-    detail: "Across 42 resources and ≈$57k/mo of spend in the Acme Cloud Corp demo world, SnipOps detected ≈$17.7k/mo of provable waste. Every dollar traces to a statistic and a Terraform line.",
-    n: 17.7, prefix: "$", suffix: "k/mo", dp: 1,
+    detail: "Across 46 resources and ≈$57k/mo of spend in the Acme Cloud Corp demo world, SnipOps detected ≈$17.8k/mo of provable waste. Every dollar traces to a statistic and a Terraform line.",
+    n: 17.8, prefix: "$", suffix: "k/mo", dp: 1,
   },
   {
     key: "perm",

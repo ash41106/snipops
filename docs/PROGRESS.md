@@ -200,7 +200,8 @@ rebuild the Docker images or merge into `main` until both checks are done, test 
     `aws_vpc_endpoint` snippet. Says nothing when endpoints cannot be listed.
   - IAM: both permissions added to `infra/customer-iam-template.yaml` and `infra/customer-iam-module.tf`. The live
     trial role does not have them yet: the scan logs a warning and carries on (update the stack after the tests).
-  - Demo data has no log groups yet, so the demo figures (42 resources, 34 findings) are unchanged.
+  - Demo data now has 4 CloudWatch log groups (one without retention, one ClickOps). Demo scan: 46 resources, 36 findings, $17.8k waste. README and marketing numbers updated.
+  - Demo scream test: a simulated merge skips the wait, and the demo sandbox reports the instance as stopped.
 * Done: **#19 MCP server** (`apps/mcp/snipops_mcp.py`, standard library only, README alongside). Coding agents
   get six tools: list findings, findings for a Terraform file, finding evidence (replay, owner), safety check,
   exact patch, and open a validated PR (the only write; nothing changes in AWS). Auth by token, login or demo.

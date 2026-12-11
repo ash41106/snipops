@@ -221,7 +221,7 @@ the change (used by "Simulate Merge & Verify Savings").
 
 ---
 
-## 3. Demo world — "Acme Cloud Corp (Demo)" (42 resources, fixed IDs)
+## 3. Demo world — "Acme Cloud Corp (Demo)" (42 resources, fixed IDs, plus 4 CloudWatch Logs groups served outside the roster)
 
 AWS account `491325678104`. Regions `us-east-1` (primary) and `ap-south-1` (Mumbai). Repo
 `acme-corp/infrastructure` (local sample repo `demo-data/sample-infra-repo/`). Simulated S3 state bucket

@@ -60,3 +60,19 @@ def test_sections_and_rollback():
     assert "since 2026-12-11" in st.finish_section(stopped_at=NOW, wait_days=14)
     rb = st.stop_rollback("i-1", "us-east-1", "abc123")
     assert "git revert --no-edit abc123" in rb and "start-instances" in rb
+
+
+def test_demo_sandbox_stops_instance_after_scream_merge():
+    import asyncio
+
+    from worker.providers.demo_sandbox import DemoSandboxProvider
+
+    base = DemoSandboxProvider(now=NOW)
+    region = base.REGIONS[0]
+    raw = asyncio.run(base.list_ec2_instances(region))
+    flat = [x for i in raw for x in (i.get("Instances") or [i])]
+    target = flat[0]["InstanceId"]
+    demo = DemoSandboxProvider(now=NOW, applied_changes={target: {"scream_stop": True}})
+    after = [x for i in asyncio.run(demo.list_ec2_instances(region)) for x in (i.get("Instances") or [i])]
+    states = {x["InstanceId"]: x["State"]["Name"] for x in after}
+    assert states[target] == "stopped"

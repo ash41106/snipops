@@ -57,6 +57,10 @@ COMMITS: list[tuple[str, tuple[str, str], str, list[str]]] = [
      ["envs/prod/storage.tf"]),
     ("2025-10-14T11:35:00+05:30", MEERA, "chore(network): legacy-batch VPC NAT and ml-poc VPC NAT with their EIPs",
      ["envs/staging/network.tf", "envs/dev/network.tf"]),
+    ("2025-11-04T18:05:00+05:30", RAHUL, "feat(logs): ship API access and worker logs to CloudWatch",
+     ["envs/prod/logs.tf"]),
+    ("2025-11-20T10:30:00+05:30", MEERA, "chore(security): audit trail log group, retained for SOC 2 evidence",
+     ["envs/prod/security.tf"]),
 ]
 
 

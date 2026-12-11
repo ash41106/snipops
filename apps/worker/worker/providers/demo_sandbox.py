@@ -80,7 +80,17 @@ class DemoSandboxProvider(ICloudProvider):
         return list(self.world.volumes[self._region(region)])
 
     async def list_ec2_instances(self, region: str) -> list[dict[str, Any]]:
-        return list(self.world.instances[self._region(region)])
+        items = list(self.world.instances[self._region(region)])
+        stopped = {rid for rid, c in self.applied_changes.items() if c.get("scream_stop")}
+        if not stopped:
+            return items
+        # A merged scream-test stop PR stops the demo instance, as `terraform apply` would.
+        def stop(inst: dict[str, Any]) -> dict[str, Any]:
+            return {**inst, "State": {"Code": 80, "Name": "stopped"}} if inst.get("InstanceId") in stopped else inst
+
+        return [
+            {**i, "Instances": [stop(x) for x in i["Instances"]]} if "Instances" in i else stop(i) for i in items
+        ]
 
     async def list_rds_instances(self, region: str) -> list[dict[str, Any]]:
         return list(self.world.rds[self._region(region)])
@@ -90,6 +100,31 @@ class DemoSandboxProvider(ICloudProvider):
 
     async def list_elastic_ips(self, region: str) -> list[dict[str, Any]]:
         return list(self.world.addresses[self._region(region)])
+
+    # CloudWatch Logs groups (outside the 42-resource roster). Three live in Terraform (envs/prod/logs.tf),
+    # one was created by a Lambda in the console. (name, GB stored, age in days, retention)
+    LOG_GROUPS: tuple[tuple[str, float, int, int | None], ...] = (
+        ("/acme/prod/api-access", 2400.0, 400, None),
+        ("/acme/prod/workers", 35.0, 400, 14),
+        ("/acme/prod/security-audit", 900.0, 400, None),
+        ("/aws/lambda/legacy-thumbnailer", 320.0, 610, None),
+    )
+
+    async def list_log_groups(self, region: str) -> list[dict[str, Any]]:
+        if self._region(region) != "us-east-1":
+            return []
+        base = self._gen.floor_hour(self.now)
+        return [
+            {
+                "logGroupName": name,
+                "storedBytes": int(gb * 1e9),
+                "creationTime": int((base - timedelta(days=age)).timestamp() * 1000),
+                "retentionInDays": retention,
+                "logGroupClass": "STANDARD",
+                "arn": f"arn:aws:logs:us-east-1:{self.ACCOUNT_ID}:log-group:{name}:*",
+            }
+            for name, gb, age, retention in self.LOG_GROUPS
+        ]
 
     async def list_ebs_snapshots(self, region: str) -> list[dict[str, Any]]:
         return list(self.world.snapshots[self._region(region)])
