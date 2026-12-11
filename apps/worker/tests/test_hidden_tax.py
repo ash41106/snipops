@@ -177,3 +177,13 @@ def test_keep_tag_words_need_whole_words_and_a_purpose_key():
     assert len(asyncio.run(detect(_ctx(loose)))) == len(loose)
     kept = [tagged("/app/o", {"classification": "PCI"}), tagged("/app/p", {"purpose": "legal-hold archive"})]
     assert asyncio.run(detect(_ctx(kept))) == []
+
+
+def test_naive_created_at_is_utc_and_missing_created_at_is_recorded():
+    g = _group("/app/naive", stored_gb=100, age_days=300)
+    naive = g.model_copy(update={"created_at": g.created_at.replace(tzinfo=None)})
+    [f] = asyncio.run(detect(_ctx([naive])))
+    assert round(f.monthly_savings_usd, 2) == 2.7
+    missing = g.model_copy(update={"created_at": None, "specs": dict(g.specs)})
+    assert asyncio.run(detect(_ctx([missing]))) == []
+    assert "creation time unknown" in missing.specs["retention_skip_reason"]

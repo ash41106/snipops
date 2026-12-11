@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import UTC
 from typing import Any
 
 import numpy as np
@@ -87,9 +88,18 @@ def _log_retention(ctx: DetectionContext, res: DiscoveredResource) -> CandidateF
     if specs.get("retention_in_days") is not None or _kept_on_purpose(res):
         return None
     stored_gb = float(specs.get("stored_bytes") or 0) / GB
-    if stored_gb <= 0 or res.created_at is None:
+    if stored_gb <= 0:
         return None
-    age_days = max((ctx.now - res.created_at).total_seconds() / 86400, 0.0)
+    created = res.created_at
+    if created is None:
+        # Without a creation time the old-data share is unknown: say so instead of guessing.
+        res.specs["retention_skip_reason"] = "creation time unknown; cannot estimate how much data is old"
+        log.info("log group %s skipped: creation time unknown", res.resource_id)
+        return None
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)  # CloudWatch times are UTC epoch millis
+    now = ctx.now if ctx.now.tzinfo is not None else ctx.now.replace(tzinfo=UTC)
+    age_days = max((now - created).total_seconds() / 86400, 0.0)
     if age_days <= RETENTION_DAYS:
         return None
     old_share = 1.0 - RETENTION_DAYS / age_days

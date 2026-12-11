@@ -96,3 +96,28 @@ def test_commit_owner_skips_bots():
     out = owner_from_commits(commits, "main.tf")
     assert out is not None and out["who"] == "Priya" and "of the last 3 commits" in out["detail"]
     assert owner_from_commits([{"author": "snipops[bot]"}, {"author": "SnipOps"}], "main.tf") is None
+
+
+def test_cloudtrail_creator_skips_root_service_roles_and_ci():
+    import json
+
+    def ev(user, t, extra=None):
+        e = {"EventName": "RunInstances", "Username": user, "EventTime": t}
+        if extra:
+            e["CloudTrailEvent"] = json.dumps({"userIdentity": extra})
+        return e
+
+    events = [
+        ev("root", "2026-01-01"),
+        ev("AWSServiceRoleForAutoScaling", "2026-01-02"),
+        ev("terraform-apply-1234", "2026-01-03"),
+        ev("GitHubActions", "2026-01-04"),
+        ev("i-session", "2026-01-05", {"type": "AssumedRole",
+                                       "sessionContext": {"sessionIssuer": {"userName": "ci-deploy-role"}}}),
+        ev("anything", "2026-01-06", {"type": "Root"}),
+        ev("priya@acme.com", "2026-01-07"),
+    ]
+    out = owner_from_cloudtrail(events)
+    assert out is not None and out["who"] == "priya@acme.com"
+    assert owner_from_cloudtrail(events[:-1]) is None
+    assert owner_from_cloudtrail([ev("cicero", "2026-01-01")])["who"] == "cicero"  # "ci" only as a word

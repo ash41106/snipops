@@ -135,11 +135,40 @@ def owner_from_commits(commits: list[dict[str, Any]], file_path: str) -> dict[st
     }
 
 
+_AUTOMATION = re.compile(
+    r"terraform|terragrunt|atlantis|spacelift|env0|scalr|github|gitlab|jenkins|circleci|buildkite|codebuild|"
+    r"codepipeline|pipeline|deploy|automation|(^|[-_.@/])(ci|cd|cicd|bot)([-_.@/]|$)|cloudformation|"
+    r"autoscaling|karpenter|eks-|botocore|boto3|aws-sdk|aws-cli|snipops",
+    re.IGNORECASE,
+)
+
+
+def _is_automation(user: str, event: dict[str, Any]) -> bool:
+    """Root, AWS service roles and CI / IaC sessions are not a person to ask."""
+    u = user.strip()
+    if u.lower() == "root" or u.startswith("AWSServiceRoleFor") or u.endswith(".amazonaws.com"):
+        return True
+    raw = event.get("CloudTrailEvent")
+    if isinstance(raw, str) and raw:
+        import json
+
+        try:
+            ident = (json.loads(raw) or {}).get("userIdentity") or {}
+        except ValueError:
+            ident = {}
+        if ident.get("type") in ("Root", "AWSService"):
+            return True
+        role = str(((ident.get("sessionContext") or {}).get("sessionIssuer") or {}).get("userName") or "")
+        if role.startswith("AWSServiceRoleFor") or (role and _AUTOMATION.search(role)):
+            return True
+    return bool(_AUTOMATION.search(u))
+
+
 def owner_from_cloudtrail(events: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     for ev in sorted(events or [], key=lambda e: str(e.get("EventTime") or "")):
         name = str(ev.get("EventName") or "")
         user = ev.get("Username")
-        if name.startswith(CREATE_PREFIXES) and user:
+        if name.startswith(CREATE_PREFIXES) and user and not _is_automation(str(user), ev):
             when = str(ev.get("EventTime") or "")[:10]
             return {"source": "cloudtrail", "who": str(user), "detail": f"{name} on {when}"}
     return None
