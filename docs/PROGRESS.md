@@ -27,7 +27,7 @@ Legend: ✅ done & verified · ⚠️ needs attention
 | `run.bat` | Installs anything missing, rebuilds `hcl-patcher`, starts API (:8000) and web (:3100, `WEB_PORT`), opens the browser |
 | `run.bat setup` | Install and build only (verified) |
 | `run.bat check` | Report what is installed (verified) |
-| `run.bat test` | pytest (worker + API), `go test`, web type check |
+| `run.bat test` | pytest (worker + API), `go test`, web type check, web smoke tests when the app is running |
 
 Local mode uses SQLite and in-process tasks. Heavy test runs need a few GB of free memory.
 
@@ -69,7 +69,8 @@ started before these fixes needs `docker compose down && docker compose up -d --
 * Logout signs out every device. The login response also returns the token in its body (for API clients).
 * Styles still allow `unsafe-inline`; every page now renders per request (cost of the nonce CSP).
 * Pricing tiers are shown, but there is no billing.
-* The web app has no automated tests in the repo (CI runs lint, type check and build only).
+* Web smoke tests (Playwright, `apps/web/e2e`, `npm run test:e2e`) need a running stack, so CI does not run them
+  yet (CI runs lint, type check and build). 5 tests: landing, /security, login redirect, wrong password, live demo.
 * Behind a load balancer set `SNIPOPS_TRUSTED_PROXY_HOPS`, or every visitor shares one rate-limit address.
 * The dev web server warns that `next start` and `output: standalone` do not match (screenshots only).
 * Detector thresholds follow `SPEC.md` (idle NAT 14 d, idle RDS 21 d). The min-savings filter also keeps EIPs
@@ -176,6 +177,9 @@ Round 2 (committed, `a9709eb`):
   not there yet. 0 findings is expected until the volume and snapshot are 14 days old (~2026-12-24).
 * Slow network (about 24 kB/s) broke three image rebuilds; pip now waits 120 s with 10 retries. The running api and
   worker images were patched by layering the changed files on the old images; rebuild properly when the network allows.
+  Done 2026-12-13: api, worker and web images rebuilt properly from `fix/redis-down-503` (main + the 503 fix,
+  not `feat/differentiators`). On the stack: Redis stopped → scan refused with 503 `queue_unavailable` in 2 s;
+  real scan after restart completed (7 resources, no warnings); web smoke tests 5/5.
 * Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
   SnipOps logged `pr_merged` and the finding is now `merged`. Savings verification against Cost Explorer is still to
   check, and only means something once someone runs `terraform apply` (SnipOps never applies).

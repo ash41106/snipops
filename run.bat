@@ -3,7 +3,7 @@ rem SnipOps local launcher (no Docker, Postgres or Redis needed).
 rem   run.bat          set up anything missing, then start API + web
 rem   run.bat setup    install dependencies and build the HCL patcher only
 rem   run.bat check    report what is installed, change nothing
-rem   run.bat test     run Python and Go tests plus the web type check
+rem   run.bat test     run Python and Go tests, the web type check and (if the app is running) web smoke tests
 setlocal EnableExtensions
 cd /d "%~dp0"
 
@@ -85,6 +85,11 @@ pushd packages\hcl-patcher
 popd
 pushd apps\web
 call npx tsc --noEmit || set "FAILED=1"
+if not defined WEB_PORT set "WEB_PORT=3100"
+curl -s -o nul --max-time 5 http://localhost:%WEB_PORT%/ && (
+  set "E2E_BASE_URL=http://localhost:%WEB_PORT%"
+  call npx playwright test || set "FAILED=1"
+) || echo Web smoke tests skipped: nothing answers on port %WEB_PORT%. Start the app first.
 popd
 if "%FAILED%"=="1" (echo Some checks FAILED. & exit /b 1)
 echo All checks passed.
