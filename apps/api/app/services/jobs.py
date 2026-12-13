@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.core.broker import ping_redis
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.db.models import Job
@@ -67,6 +68,21 @@ class JobBusy(ApiError):
             "scan_in_progress" if scan else "remediation_in_progress",
             "A scan is already running" if scan else "A pull request is already being prepared for this finding",
         )
+
+
+class BrokerUnavailable(ApiError):
+    """Redis, which carries jobs to the workers, cannot be reached."""
+
+    def __init__(self) -> None:
+        super().__init__(503, "queue_unavailable", "The task queue is unavailable; please try again shortly")
+
+
+async def _require_broker(url: str) -> None:
+    try:
+        await ping_redis(url)
+    except Exception as exc:
+        logger.warning("task queue unreachable: %s", exc)
+        raise BrokerUnavailable() from exc
 
 
 async def _release_stale_lock(org_id: uuid.UUID, lock_key: str) -> bool:
@@ -276,12 +292,27 @@ class JobRunner:
         lock_key: str | None = None,
     ) -> uuid.UUID:
         payload = payload or {}
-        job_id = await create_job(org_id, kind, created_by, lock_key)
         settings = get_settings()
+        if settings.task_mode == "celery":
+            # Fail fast: without the broker the job would sit queued and hold its lock.
+            await _require_broker(settings.redis_url)
+        job_id = await create_job(org_id, kind, created_by, lock_key)
         if settings.task_mode == "celery":
             from worker.celery_app import celery_app
 
-            celery_app.send_task("snipops.execute_job", args=[kind, str(org_id), str(job_id), payload])
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(
+                        celery_app.send_task, "snipops.execute_job",
+                        args=[kind, str(org_id), str(job_id), payload],
+                        retry=False,
+                    ),
+                    timeout=10,
+                )
+            except Exception as exc:
+                logger.warning("could not queue %s job %s: %s", kind, job_id, exc)
+                await JobTracker(org_id, job_id).fail("Task queue unavailable")
+                raise BrokerUnavailable() from exc
         else:
             task = asyncio.create_task(execute_job(kind, org_id, job_id, payload), name=f"job-{job_id}")
             self._tasks.add(task)

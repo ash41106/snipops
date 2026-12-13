@@ -302,6 +302,56 @@ async def test_one_remediation_per_finding(client: httpx.AsyncClient, stuck_jobs
     assert dismiss.status_code == 409 and dismiss.json()["detail"]["code"] == "remediation_in_progress"
 
 
+async def test_scan_fails_fast_when_the_queue_is_down(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = await register(client)
+    h = s["headers"]
+    await seed_finding(s["org"]["id"], with_pr=False)
+    monkeypatch.setattr(get_settings(), "task_mode", "celery")
+    monkeypatch.setattr(get_settings(), "redis_url", "redis://127.0.0.1:1/0")
+
+    resp = await client.post("/scans/trigger", json={}, headers=h)
+
+    assert resp.status_code == 503
+    assert resp.json()["detail"]["code"] == "queue_unavailable"
+    db_org = uuid.UUID(s["org"]["id"])
+    async with tenant_session(db_org) as db:
+        held = (await db.execute(select(Job).where(Job.org_id == db_org, Job.lock_key.is_not(None)))).scalars().first()
+    assert held is None  # no job left holding the lock
+
+
+async def test_scan_releases_its_lock_when_queueing_fails(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core import broker
+    from worker.celery_app import celery_app
+
+    s = await register(client)
+    h = s["headers"]
+    await seed_finding(s["org"]["id"], with_pr=False)
+
+    async def reachable(_: str) -> None:
+        return None
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise ConnectionError("broker went away")
+
+    monkeypatch.setattr(get_settings(), "task_mode", "celery")
+    monkeypatch.setattr(jobs, "ping_redis", reachable)
+    monkeypatch.setattr(broker, "ping_redis", reachable)
+    monkeypatch.setattr(celery_app, "send_task", broken)
+
+    for _ in range(2):  # the second try is not refused as "already running"
+        resp = await client.post("/scans/trigger", json={}, headers=h)
+        assert resp.status_code == 503
+    db_org = uuid.UUID(s["org"]["id"])
+    async with tenant_session(db_org) as db:
+        queued = (await db.execute(select(Job).where(Job.org_id == db_org, Job.error == "Task queue unavailable"))).scalars().all()
+        held = (await db.execute(select(Job).where(Job.org_id == db_org, Job.lock_key.is_not(None)))).scalars().first()
+    assert len(queued) == 2 and {j.status for j in queued} == {"failed"} and held is None
+
+
 async def test_one_scan_per_org_and_stale_locks_expire(client: httpx.AsyncClient, stuck_jobs: None) -> None:
     s = await register(client)
     h = s["headers"]

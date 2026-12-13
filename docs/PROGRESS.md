@@ -125,7 +125,9 @@ Round 2 (committed, `a9709eb`):
 * Fixed: `/api/v1/health` pings Redis in celery mode and returns 503 `degraded` when it is
   unreachable; checked on the stack by stopping Redis. Tests no longer pick up GitHub App values from `.env`.
   API tests on SQLite: 52 passed, 8 skipped (PostgreSQL not rerun).
-* Follow-up: starting a scan while Redis is down still ends in a bare 500; it should fail fast with a 503.
+* Fixed 2026-12-13: starting a job while Redis is down now fails fast with 503 `queue_unavailable` (Redis ping
+  before the job is created). If queueing fails after that, the job is marked failed and its lock released, so
+  the next try is not refused as "already running". API tests on SQLite: 56 passed, 8 skipped.
 * Done 2026-12-10: test resources in eu-north-1 via CloudShell: volume `vol-079fc42f90b0844f0`, snapshot
   `snap-0beb06b984b004a69`, Elastic IP `eipalloc-0ce86ac07adb25ad5` (all tagged `snipops-test-*`). The Elastic IP was
   released the same day (cost); volume and snapshot stay. Scan again around 2026-12-24 for the first real EBS finding.
@@ -169,6 +171,9 @@ Round 2 (committed, `a9709eb`):
   The CloudShell copy of the trial repo is not a git clone, so merged changes are applied there by hand.
 * Done 2026-12-11: Cost Explorer resource-level data at daily granularity turned on for EC2-Other only (EBS volumes
   bill there); hourly left off. AWS says data arrives within 48 hours; settings are locked until 2026-12-13.
+* Scan 2026-12-13 (Docker stack, ~25 s): 7 resources, 0 findings, **no warnings**. The `ce:GetCostAndUsage`
+  AccessDenied warning is gone. Cost Explorer total spend still reads $0.00 (tracked $2.05/mo), so billed data is
+  not there yet. 0 findings is expected until the volume and snapshot are 14 days old (~2026-12-24).
 * Slow network (about 24 kB/s) broke three image rebuilds; pip now waits 120 s with 10 retries. The running api and
   worker images were patched by layering the changed files on the old images; rebuild properly when the network allows.
 * Done 2026-12-10: webhook set on the GitHub App (pull_request events). Ping 200; merging PR #1 sent a webhook,
